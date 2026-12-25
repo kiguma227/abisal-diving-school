@@ -581,7 +581,7 @@
 
         <div class="booking">
           <div class="booking__form-wrap card card--dark">
-            <form class="form" id="booking-form" novalidate>
+            <form class="form" id="booking-form" method="post" action="https://abisal-booking.diving--chool--ebsite.workers.dev/booking" novalidate>
               <p class="form__summary" id="form-summary" role="alert" hidden></p>
 
               <div class="field">
@@ -635,19 +635,20 @@
               <div class="form__row">
                 <div class="field">
                   <label class="field__label" for="f-name" data-i18n="booking.name">Nombre</label>
-                  <input class="field__control" id="f-name" name="name" type="text" autocomplete="name" required aria-describedby="f-name-error">
+                  <input class="field__control" id="f-name" name="name" type="text" autocomplete="name" maxlength="80" required aria-describedby="f-name-error">
                   <p class="field__error" id="f-name-error" hidden></p>
                 </div>
                 <div class="field">
                   <label class="field__label" for="f-phone" data-i18n="booking.phone">Teléfono</label>
-                  <input class="field__control" id="f-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="+34 600 000 000" aria-describedby="f-phone-error">
+                  <input class="field__control" id="f-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" required placeholder="+34 600 000 000" aria-describedby="f-phone-error">
                   <p class="field__error" id="f-phone-error" hidden></p>
                 </div>
               </div>
 
               <div class="field">
                 <label class="field__label" for="f-comment"><span data-i18n="booking.comment">Comentario</span> <span class="field__optional" data-i18n="booking.optional">(opcional)</span></label>
-                <textarea class="field__control" id="f-comment" name="comment" rows="3" placeholder="Cualquier cosa que debamos saber" data-i18n-attr="placeholder:booking.commentPlaceholder"></textarea>
+                <textarea class="field__control" id="f-comment" name="comment" rows="3" maxlength="1000" placeholder="Cualquier cosa que debamos saber" aria-describedby="f-comment-error" data-i18n-attr="placeholder:booking.commentPlaceholder"></textarea>
+                <p class="field__error" id="f-comment-error" hidden></p>
               </div>
 
               <div class="field">
@@ -659,9 +660,15 @@
                 <p class="field__error" id="f-privacy-error" hidden></p>
               </div>
 
+              <div class="form__trap" aria-hidden="true">
+                <input name="contact_ref" type="text" tabindex="-1" autocomplete="off">
+              </div>
+
               <div class="form__actions">
-                <button class="btn btn--primary btn--lg form__submit" type="submit"><span class="btn__label" data-i18n="booking.submit" data-stable>Enviar solicitud</span></button>
-                <p class="form__note" data-i18n="booking.demoNote">Formulario de demostración: los datos no se envían a ningún sitio.</p>
+                <p class="form__summary" id="form-failure" role="alert" hidden></p>
+                <button class="btn btn--primary btn--lg form__submit" type="submit" disabled><span class="btn__label" data-i18n="booking.submit" data-stable>Enviar solicitud</span></button>
+                <p class="form__note" data-i18n="booking.note">Usaremos tus datos solo para gestionar esta solicitud.</p>
+                <noscript><p class="form__note">Para enviar la solicitud, activa JavaScript en tu navegador. <span lang="en">To send the request, turn on JavaScript in your browser.</span></p></noscript>
               </div>
             </form>
 
@@ -670,7 +677,6 @@
               <h3 class="confirm__title" id="confirm-title" tabindex="-1" data-i18n="booking.success.title">Solicitud recibida</h3>
               <p class="confirm__text" data-i18n="booking.success.text" data-vars="hours=h:24">Confirmaremos tu inmersión en un plazo de 24 horas, teniendo en cuenta el estado del mar.</p>
               <dl class="facts confirm__summary" id="confirm-summary"></dl>
-              <p class="form__note" data-i18n="booking.success.demo">Es una demostración: no se ha enviado ningún dato.</p>
               <button class="btn btn--glass btn--on-dark" type="button" id="confirm-again"><span class="btn__label" data-i18n="booking.success.again">Hacer otra solicitud</span></button>
             </div>
             <p class="sr-only" id="booking-live" aria-live="polite"></p>
@@ -762,6 +768,30 @@
     </div>
   </div>
 
+  <dialog class="policy" id="privacy" aria-labelledby="privacy-title">
+    <div class="policy__inner">
+      <div class="policy__head">
+        <h2 class="policy__title" id="privacy-title" tabindex="-1" data-i18n="privacy.title">Política de privacidad</h2>
+        <button class="btn btn--glass btn--icon btn--on-dark" type="button" data-policy-close aria-label="Cerrar" data-i18n-attr="aria-label:privacy.close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p data-i18n="privacy.intro">Aquí explicamos qué ocurre con los datos que envías en el formulario de reserva.</p>
+      <h3 data-i18n="privacy.whoTitle">Quién recibe tus datos</h3>
+      <p data-i18n="privacy.who">Abisal es un sitio de demostración y los datos del negocio son ficticios. Las solicitudes las recibe la persona que gestiona este sitio web.</p>
+      <h3 data-i18n="privacy.whatTitle">Qué guardamos</h3>
+      <p data-i18n="privacy.what">El curso, la fecha, el número de participantes, la experiencia, el nombre, el teléfono y el comentario que escribes, además del idioma de la página. Para evitar el correo basura guardamos también una versión codificada de tu dirección IP durante un máximo de 24 horas.</p>
+      <h3 data-i18n="privacy.whyTitle">Para qué los usamos</h3>
+      <p data-i18n="privacy.why">Solo para responder a tu solicitud y organizar tu inmersión, a petición tuya. No los usamos para publicidad ni los vendemos.</p>
+      <h3 data-i18n="privacy.whereTitle">Dónde se guardan</h3>
+      <p data-i18n="privacy.where">Las solicitudes se guardan en Cloudflare y nos llegan por Telegram. Ambas empresas pueden tratar datos fuera de la Unión Europea.</p>
+      <h3 data-i18n="privacy.longTitle">Durante cuánto tiempo</h3>
+      <p data-i18n="privacy.long">Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.</p>
+      <h3 data-i18n="privacy.rightsTitle">Tus derechos</h3>
+      <p data-i18n="privacy.rights">Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. También puedes reclamar ante la Agencia Española de Protección de Datos.</p>
+    </div>
+  </dialog>
+
   <script src="js/i18n/es.js" defer></script>
   <script src="js/i18n/en.js" defer></script>
   <script src="js/i18n.js" defer></script>
@@ -771,6 +801,7 @@
   <script src="js/gallery.js" defer></script>
   <script src="js/accordion.js" defer></script>
   <script src="js/form.js" defer></script>
+  <script src="js/privacy.js" defer></script>
   <script src="js/main.js" defer></script>
 </body>
 </html>

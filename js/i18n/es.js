@@ -211,7 +211,8 @@ window.ABISAL_I18N.es = {
     privacyBefore: "He leído y acepto la",
     privacyLink: "política de privacidad",
     submit: "Enviar solicitud",
-    demoNote: "Formulario de demostración: los datos no se envían a ningún sitio.",
+    sending: "Enviando…",
+    note: "Usaremos tus datos solo para gestionar esta solicitud.",
     errors: {
       summary: "Revisa los campos marcados para continuar.",
       course: "Elige un curso.",
@@ -221,13 +222,19 @@ window.ABISAL_I18N.es = {
       people: "Elige entre {min} y {max} participantes.",
       experience: "Indica tu experiencia.",
       name: "Escribe tu nombre.",
+      nameLong: "Usa un nombre más corto, de 80 caracteres como máximo.",
       phone: "Escribe un teléfono válido, con al menos 9 cifras.",
+      commentLong: "Acorta el comentario a 1000 caracteres como máximo.",
       privacy: "Necesitamos que aceptes la política de privacidad."
+    },
+    failure: {
+      connection: "No hemos podido confirmar que tu solicitud se haya guardado. Comprueba la conexión y vuelve a intentarlo. Tus datos siguen aquí y no se creará una solicitud duplicada.",
+      limited: "Hemos recibido varias solicitudes desde tu conexión. Espera una hora y vuelve a intentarlo. Tus datos siguen aquí.",
+      server: "Ha habido un problema por nuestra parte y tu solicitud no se ha guardado. Vuelve a intentarlo en unos minutos. Tus datos siguen aquí."
     },
     success: {
       title: "Solicitud recibida",
       text: "Confirmaremos tu inmersión en un plazo de {hours}, teniendo en cuenta el estado del mar.",
-      demo: "Es una demostración: no se ha enviado ningún dato.",
       again: "Hacer otra solicitud",
       live: "Solicitud recibida. Confirmaremos tu inmersión en un plazo de {hours}, teniendo en cuenta el estado del mar."
     }
@@ -245,6 +252,23 @@ window.ABISAL_I18N.es = {
     email: "Correo",
     mapLabel: "Mapa ilustrativo de la costa de Alicante con la escuela en el Muelle de Levante y la isla de Tabarca al sur.",
     mapCaption: "Mapa ilustrativo, sin escala."
+  },
+  privacy: {
+    title: "Política de privacidad",
+    close: "Cerrar",
+    intro: "Aquí explicamos qué ocurre con los datos que envías en el formulario de reserva.",
+    whoTitle: "Quién recibe tus datos",
+    who: "Abisal es un sitio de demostración y los datos del negocio son ficticios. Las solicitudes las recibe la persona que gestiona este sitio web.",
+    whatTitle: "Qué guardamos",
+    what: "El curso, la fecha, el número de participantes, la experiencia, el nombre, el teléfono y el comentario que escribes, además del idioma de la página. Para evitar el correo basura guardamos también una versión codificada de tu dirección IP durante un máximo de 24 horas.",
+    whyTitle: "Para qué los usamos",
+    why: "Solo para responder a tu solicitud y organizar tu inmersión, a petición tuya. No los usamos para publicidad ni los vendemos.",
+    whereTitle: "Dónde se guardan",
+    where: "Las solicitudes se guardan en Cloudflare y nos llegan por Telegram. Ambas empresas pueden tratar datos fuera de la Unión Europea.",
+    longTitle: "Durante cuánto tiempo",
+    long: "Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.",
+    rightsTitle: "Tus derechos",
+    rights: "Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. También puedes reclamar ante la Agencia Española de Protección de Datos."
   },
   footer: {
     tagline: "Escuela de buceo en Alicante. Grupos pequeños, a tu ritmo.",

@@ -211,7 +211,8 @@ window.ABISAL_I18N.en = {
     privacyBefore: "I have read and accept the",
     privacyLink: "privacy policy",
     submit: "Send request",
-    demoNote: "Demo form: your details are not sent anywhere.",
+    sending: "Sending…",
+    note: "We'll only use your details to handle this request.",
     errors: {
       summary: "Please check the highlighted fields to continue.",
       course: "Choose a course.",
@@ -221,13 +222,19 @@ window.ABISAL_I18N.en = {
       people: "Choose between {min} and {max} participants.",
       experience: "Tell us about your experience.",
       name: "Enter your name.",
+      nameLong: "Use a shorter name, up to 80 characters.",
       phone: "Enter a valid phone number with at least 9 digits.",
+      commentLong: "Shorten your comment to 1,000 characters or fewer.",
       privacy: "Please accept the privacy policy to continue."
+    },
+    failure: {
+      connection: "We couldn't confirm that your request was saved. Check your connection and try again. Your details are still here, and trying again won't create a duplicate.",
+      limited: "We've received several requests from your connection. Please wait an hour and try again. Your details are still here.",
+      server: "Something went wrong on our side and your request wasn't saved. Please try again in a few minutes. Your details are still here."
     },
     success: {
       title: "Request received",
       text: "We'll confirm your dive within {hours}, taking sea conditions into account.",
-      demo: "This is a demo: no details have been sent.",
       again: "Make another request",
       live: "Request received. We'll confirm your dive within {hours}, taking sea conditions into account."
     }
@@ -245,6 +252,23 @@ window.ABISAL_I18N.en = {
     email: "Email",
     mapLabel: "Illustrative map of the Alicante coast, showing the school at Muelle de Levante and Tabarca Island to the south.",
     mapCaption: "Illustrative map, not to scale."
+  },
+  privacy: {
+    title: "Privacy policy",
+    close: "Close",
+    intro: "This explains what happens to the details you send through the booking form.",
+    whoTitle: "Who receives your details",
+    who: "Abisal is a demo website and its business details are fictional. Requests are received by the person who runs this website.",
+    whatTitle: "What we keep",
+    what: "The course, date, number of participants, experience, name, phone number and comment you enter, plus the language of the page. To limit spam, we also keep a coded version of your IP address for up to 24 hours.",
+    whyTitle: "What we use them for",
+    why: "Only to answer your request and arrange your dive, as you asked. We don't use them for advertising or sell them.",
+    whereTitle: "Where they are kept",
+    where: "Requests are stored with Cloudflare and reach us through Telegram. Both companies may process data outside the European Union.",
+    longTitle: "For how long",
+    long: "We delete requests from our database within 90 days. The Telegram message stays in a private chat until we delete it.",
+    rightsTitle: "Your rights",
+    rights: "You can ask to see, correct or delete your details, or object to their use, through the contact details on this page. You can also complain to the Spanish Data Protection Agency."
   },
   footer: {
     tagline: "Diving school in Alicante. Small groups, at your own pace.",

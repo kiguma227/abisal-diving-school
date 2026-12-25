@@ -1228,6 +1228,57 @@ textarea.field__control {
   color: var(--ink-2);
 }
 
+.policy {
+  width: min(680px, calc(100% - 32px));
+  max-height: min(760px, calc(100% - 32px));
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+  scrollbar-width: thin;
+  border: 1px solid var(--card-dark-border);
+  border-radius: var(--r-lg);
+  background: var(--c-deep);
+  color: var(--c-ink-light);
+  --ink-2: var(--c-ink-light-2);
+  --focus-color: var(--c-ink-light);
+}
+
+.policy::backdrop {
+  background: rgb(var(--c-deepest-rgb) / 0.8);
+}
+
+.policy__inner {
+  display: grid;
+  gap: 10px;
+  padding: clamp(20px, 2.5vw + 8px, 40px);
+}
+
+.policy__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+
+.policy__title {
+  font-size: clamp(1.625rem, 1.4rem + 1vw, 2.25rem);
+  font-weight: 300;
+  line-height: 1.15;
+}
+
+.policy__title:focus {
+  outline: none;
+}
+
+.policy h3 {
+  margin-top: 14px;
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+
 .lightbox {
   position: fixed;
   inset: 0;

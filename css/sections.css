@@ -1079,6 +1079,23 @@ html.hero-ready .hero__actions {
   padding-top: 4px;
 }
 
+.form__actions .form__summary {
+  flex: 1 0 100%;
+}
+
+.form__trap {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.form__submit:disabled,
+.form__submit[aria-disabled="true"] {
+  cursor: default;
+}
+
 .form__note {
   font-size: 0.8125rem;
   line-height: 1.5;

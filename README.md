@@ -2,7 +2,7 @@
 
 A single-page, bilingual (Spanish / English) landing page for **Abisal**, a small diving school in Alicante. The page is built as one continuous descent: the background moves from the bright surface to deep water as you scroll, and a depth indicator shows the current depth in metres.
 
-> **All business information on this site is fictional demonstration data.** The school, the instructors, prices, courses, opening hours, address (Muelle de Levante 12, 03001 Alicante), phone (+34 600 000 000), email (hola@abisal.example) and Instagram handle (@abisal.dive) are placeholders. The booking form is a demo: it validates and shows a confirmation, but sends nothing anywhere. The instructor names are attached to stock portraits of unrelated people.
+> **All business information on this site is fictional demonstration data.** The school, the instructors, prices, courses, opening hours, address (Muelle de Levante 12, 03001 Alicante), phone (+34 600 000 000), email (hola@abisal.example) and Instagram handle (@abisal.dive) are placeholders. The booking form is real, though: it stores each request and sends it to the site owner's private Telegram chat (see [Booking backend](#booking-backend)). The instructor names are attached to stock portraits of unrelated people.
 
 ## Running it
 
@@ -14,7 +14,9 @@ python -m http.server 8765
 
 Then visit `http://127.0.0.1:8765/`. Add `?lang=en` or `?lang=es` to force a language.
 
-There is no build step, no package manager, and no external request at runtime: no CDN, no Google Fonts, no analytics, no cookies, no embedded map.
+There is no build step, no package manager, and no external request on page load: no CDN, no Google Fonts, no analytics, no cookies, no embedded map. The only external request is the booking form's own submission.
+
+The form can only submit from the published site. Opened from `file://` or a local server, the page works but the backend refuses the request, because it only accepts the origins listed in `worker/wrangler.jsonc`.
 
 ## Structure
 
@@ -34,13 +36,40 @@ js/
   motion.js        hero word reveal, section reveals, instructor clip reveal, location counters, dive rope, hero parallax and rays, bubbles / marine snow canvas
   gallery.js       FLIP lightbox with keyboard, swipe and focus trap
   accordion.js     FAQ accordion
-  form.js          booking form validation, stepper and confirmation state
+  form.js          booking form validation, submission, failure and confirmation states
+  privacy.js       privacy policy dialog
   main.js          start-up order and failure handling
 assets/
   images/          optimised WebP photos, og-image.jpg (1200×630), favicon.svg
   fonts/           Sora and Manrope, Latin subset, static .woff2 instances
+worker/
+  src/index.js     Cloudflare Worker: validation, storage, Telegram delivery, retries, clean-up
+  schema.sql       D1 database tables
+  wrangler.jsonc   Worker configuration (contains no secrets)
 README.md
 ```
+
+## Booking backend
+
+The form posts JSON to a Cloudflare Worker, which runs entirely on Cloudflare's free plan together with a D1 database and one cron trigger.
+
+1. The Worker repeats all validation on the server, using Alicante time for dates. It also refuses other origins, bodies over 8 KB, and submissions that fill the hidden trap field.
+2. It saves the request in D1. The page shows its success message only after this step.
+3. It sends the request to Telegram. If that fails, the cron trigger (every minute) retries after 1, 2, 4, 8 and 16 minutes, then every 30 minutes.
+
+* **Duplicates:** the browser reuses one request ID when a visitor tries again, and identical details within 24 hours are stored once. If Telegram accepts a message but its reply is lost, that message can arrive twice.
+* **Rate limit:** 5 saved requests per hour from one IP address. Only a keyed hash of the address is stored, and it is removed within 24 hours.
+* **Retention:** requests are deleted from D1 within 90 days, delivered or not.
+
+Secrets are stored in Cloudflare and never in this repository:
+
+| Secret | Purpose |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Token from @BotFather |
+| `LINK_CODE` | Random code that connects a private chat: open `https://t.me/<bot>?start=<code>` |
+| `HASH_KEY` | Random key for hashing IP addresses and request fingerprints |
+
+To deploy a change, run `npx wrangler deploy` inside `worker/`. To send requests to a different chat, delete the `chat_id` row from the `settings` table, then open the link above from the new account. To replace a leaked token, revoke it in @BotFather and run `npx wrangler secret put TELEGRAM_BOT_TOKEN`.
 
 ## How the depth system works
 
@@ -114,4 +143,4 @@ The favicon and the map placeholder are original inline SVG.
 ## Notes
 
 * `og:image` uses a relative path. Replace it with an absolute URL once the site has a domain.
-* The privacy policy link is a placeholder (`#privacy`).
+* The privacy policy opens in a dialog. Its contact route is the fictional contact details on the page, so replace those before using the site for a real business.

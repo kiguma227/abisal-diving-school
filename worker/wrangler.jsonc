@@ -1,0 +1,21 @@
+{
+  "name": "abisal-booking",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://kiguma227.github.io"
+  },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "abisal-bookings",
+      "database_id": "23effb4c-008a-4a71-ac6e-79159b43c4b1"
+    }
+  ]
+}

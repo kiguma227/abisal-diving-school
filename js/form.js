@@ -4,6 +4,9 @@
   var Abisal = (window.Abisal = window.Abisal || {});
   var MIN_PEOPLE = 1;
   var MAX_PEOPLE = 4;
+  var MAX_NAME = 80;
+  var MAX_COMMENT = 1000;
+  var SEND_TIMEOUT = 20000;
   var SVG_NS = "http://www.w3.org/2000/svg";
 
   function alertIcon() {
@@ -25,10 +28,14 @@
     return svg;
   }
 
-  var form, confirmBox, summary, live, fields, people, decBtn, incBtn;
+  var form, confirmBox, summary, failure, live, fields, people, decBtn, incBtn, submitBtn, submitLabel;
   var errors = {};
   var attempted = false;
   var lastBooking = null;
+  var sending = false;
+  var failureKey = null;
+  var requestId = null;
+  var requestBody = null;
 
   function t(key, vars) {
     return Abisal.i18n.t(key, vars);
@@ -76,13 +83,18 @@
       }
       case "experience":
         return data.get("experience") ? null : "booking.errors.experience";
-      case "name":
-        return String(data.get("name") || "").trim().length >= 2 ? null : "booking.errors.name";
+      case "name": {
+        var length = String(data.get("name") || "").trim().length;
+        if (length < 2) return "booking.errors.name";
+        return length <= MAX_NAME ? null : "booking.errors.nameLong";
+      }
       case "phone": {
         var phone = String(data.get("phone") || "").trim();
         var digits = phone.replace(/\D/g, "");
         return /^[+()\d\s.-]+$/.test(phone) && digits.length >= 9 && digits.length <= 15 ? null : "booking.errors.phone";
       }
+      case "comment":
+        return String(data.get("comment") || "").trim().length <= MAX_COMMENT ? null : "booking.errors.commentLong";
       case "privacy":
         return form.querySelector("#f-privacy").checked ? null : "booking.errors.privacy";
       default:
@@ -139,6 +151,104 @@
     }
   }
 
+  function renderFailure() {
+    failure.textContent = "";
+    failure.hidden = !failureKey;
+    if (!failureKey) return;
+    failure.appendChild(alertIcon());
+    var span = document.createElement("span");
+    span.textContent = t(failureKey);
+    failure.appendChild(span);
+  }
+
+  function setFailure(key) {
+    failureKey = key;
+    renderFailure();
+  }
+
+  function setSending(value) {
+    sending = value;
+    submitBtn.style.minWidth = value ? submitBtn.offsetWidth + "px" : "";
+    submitLabel.setAttribute("data-i18n", value ? "booking.sending" : "booking.submit");
+    Abisal.i18n.renderText(submitLabel);
+    if (value) {
+      submitBtn.setAttribute("aria-disabled", "true");
+      form.setAttribute("aria-busy", "true");
+      live.textContent = t("booking.sending");
+    } else {
+      submitBtn.removeAttribute("aria-disabled");
+      form.removeAttribute("aria-busy");
+      live.textContent = "";
+    }
+  }
+
+  function createId() {
+    var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    return Array.prototype.map.call(bytes, function (byte, i) {
+      return (i === 4 || i === 6 || i === 8 || i === 10 ? "-" : "") + (byte + 256).toString(16).slice(1);
+    }).join("");
+  }
+
+  function send(payload) {
+    var body = JSON.stringify(payload);
+    if (body !== requestBody) {
+      requestBody = body;
+      requestId = createId();
+    }
+    var controller = new AbortController();
+    var timer = window.setTimeout(function () {
+      controller.abort();
+    }, SEND_TIMEOUT);
+    return window.fetch(form.action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ id: requestId }, payload)),
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal
+    }).then(function (response) {
+      return response.json().then(function (result) {
+        return { status: response.status, result: result || {} };
+      });
+    }).finally(function () {
+      window.clearTimeout(timer);
+    });
+  }
+
+  function focusFirst(name) {
+    var target = fields[name] && fields[name].controls[0];
+    if (target) target.focus();
+  }
+
+  function showServerErrors(received) {
+    var first = null;
+    Object.keys(fields).forEach(function (name) {
+      if (!Object.prototype.hasOwnProperty.call(received, name)) return;
+      errors[name] = "booking.errors." + received[name];
+      renderError(name);
+      if (!first) first = name;
+    });
+    if (!first) {
+      setFailure("booking.failure.server");
+      return;
+    }
+    renderSummary(true);
+    focusFirst(first);
+  }
+
+  function handleResponse(response, booking) {
+    if (response.result.ok === true) {
+      showConfirmation(booking);
+    } else if (response.status === 422 && response.result.fields) {
+      showServerErrors(response.result.fields);
+    } else {
+      if (response.status === 409) requestBody = null;
+      setFailure(response.status === 429 ? "booking.failure.limited" : "booking.failure.server");
+    }
+  }
+
   function setPeople(value) {
     var n = Math.round(Number(value));
     if (!Number.isFinite(n)) n = MIN_PEOPLE;
@@ -189,26 +299,52 @@
 
   function onSubmit(e) {
     e.preventDefault();
+    if (sending) return;
     attempted = true;
-    var order = ["course", "date", "people", "experience", "name", "phone", "privacy"];
+    setFailure(null);
+    var order = ["course", "date", "people", "experience", "name", "phone", "comment", "privacy"];
     var firstInvalid = null;
     order.forEach(function (name) {
       if (!validate(name) && !firstInvalid) firstInvalid = name;
     });
     renderSummary(Boolean(firstInvalid));
     if (firstInvalid) {
-      var target = fields[firstInvalid].controls[0];
-      if (target) target.focus();
+      focusFirst(firstInvalid);
       return;
     }
     var data = new FormData(form);
-    lastBooking = {
+    var booking = {
       course: data.get("course"),
       date: parseDate(data.get("date")),
       people: Number(data.get("people")),
       experience: data.get("experience"),
       name: String(data.get("name")).trim()
     };
+    var payload = {
+      course: booking.course,
+      date: data.get("date"),
+      people: booking.people,
+      experience: booking.experience,
+      name: booking.name,
+      phone: String(data.get("phone")).trim(),
+      comment: String(data.get("comment") || "").trim(),
+      privacy: true,
+      lang: Abisal.i18n.lang,
+      contact_ref: data.get("contact_ref") || ""
+    };
+    setSending(true);
+    send(payload).then(function (response) {
+      setSending(false);
+      handleResponse(response, booking);
+    }, function () {
+      setSending(false);
+      setFailure("booking.failure.connection");
+    });
+  }
+
+  function showConfirmation(booking) {
+    lastBooking = booking;
+    requestBody = null;
     renderConfirmation();
     form.hidden = true;
     confirmBox.hidden = false;
@@ -231,6 +367,7 @@
     attempted = false;
     Object.keys(fields).forEach(renderError);
     renderSummary(false);
+    setFailure(null);
     setPeople(1);
     lastBooking = null;
     live.textContent = "";
@@ -245,7 +382,10 @@
     if (!form) return;
     confirmBox = document.getElementById("booking-confirm");
     summary = document.getElementById("form-summary");
+    failure = document.getElementById("form-failure");
     live = document.getElementById("booking-live");
+    submitBtn = form.querySelector(".form__submit");
+    submitLabel = submitBtn.querySelector(".btn__label");
     people = document.getElementById("f-people");
     decBtn = form.querySelector('[data-step="-1"]');
     incBtn = form.querySelector('[data-step="1"]');
@@ -257,6 +397,7 @@
       experience: { controls: Array.prototype.slice.call(form.querySelectorAll('input[name="experience"]')), error: form.querySelector("#f-exp-error"), group: form.querySelector(".field--group") },
       name: { controls: [form.querySelector("#f-name")], error: form.querySelector("#f-name-error") },
       phone: { controls: [form.querySelector("#f-phone")], error: form.querySelector("#f-phone-error") },
+      comment: { controls: [form.querySelector("#f-comment")], error: form.querySelector("#f-comment-error") },
       privacy: { controls: [form.querySelector("#f-privacy")], error: form.querySelector("#f-privacy-error") }
     };
 
@@ -292,6 +433,7 @@
     });
 
     form.addEventListener("submit", onSubmit);
+    submitBtn.disabled = false;
     document.getElementById("confirm-again").addEventListener("click", reset);
 
     document.querySelectorAll("[data-book]").forEach(function (link) {
@@ -304,6 +446,7 @@
     document.addEventListener("abisal:lang", function () {
       Object.keys(errors).forEach(renderError);
       renderSummary(!summary.hidden);
+      renderFailure();
       renderConfirmation();
     });
   }

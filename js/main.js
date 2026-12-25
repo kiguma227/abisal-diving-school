@@ -50,6 +50,9 @@
     run("form", function () {
       Abisal.form.init();
     });
+    run("privacy", function () {
+      Abisal.privacy.init();
+    });
     run("images", watchImages);
   }
 

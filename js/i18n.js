@@ -291,16 +291,18 @@
     });
   }
 
+  function renderText(el) {
+    var key = el.getAttribute("data-i18n");
+    var vars = parseVars(el.getAttribute("data-vars"));
+    if (el.hasAttribute("data-stable")) {
+      setStable(el, key, vars);
+    } else {
+      el.textContent = t(key, vars);
+    }
+  }
+
   function applyTexts() {
-    document.querySelectorAll("[data-i18n]").forEach(function (el) {
-      var key = el.getAttribute("data-i18n");
-      var vars = parseVars(el.getAttribute("data-vars"));
-      if (el.hasAttribute("data-stable")) {
-        setStable(el, key, vars);
-      } else {
-        el.textContent = t(key, vars);
-      }
-    });
+    document.querySelectorAll("[data-i18n]").forEach(renderText);
     document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
       el.getAttribute("data-i18n-attr").split(";").forEach(function (pair) {
         var idx = pair.indexOf(":");
@@ -402,6 +404,7 @@
     init: init,
     t: t,
     fmt: fmt,
+    renderText: renderText,
     setLanguage: setLanguage,
     locale: function () {
       return locale();
