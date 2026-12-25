@@ -61,6 +61,8 @@ The form posts JSON to a Cloudflare Worker, which runs entirely on Cloudflare's 
 * **Rate limit:** 5 saved requests per hour from one IP address. Only a keyed hash of the address is stored, and it is removed within 24 hours.
 * **Retention:** requests are deleted from D1 within 90 days, delivered or not.
 
+To check that the backend is healthy, look in D1: `last_run` in the `settings` table shows the last scheduled run, and `last_error` in `bookings` shows why a delivery is waiting.
+
 Secrets are stored in Cloudflare and never in this repository:
 
 | Secret | Purpose |

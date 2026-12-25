@@ -325,7 +325,11 @@ async function linkChat(env) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.LINK_CODE) return null;
   const offset = Number(await readSetting(env, "update_offset")) || 0;
   const updates = await telegram(env, "getUpdates", { offset, limit: 100, timeout: 0, allowed_updates: ["message"] });
-  if (!updates.ok || !updates.result.length) return null;
+  if (!updates.ok) {
+    await writeSetting(env, "link_error", updates.error);
+    return null;
+  }
+  if (!updates.result.length) return null;
 
   const match = updates.result.find(
     ({ message }) => message && message.chat.type === "private" && message.text === `/start ${env.LINK_CODE}`
@@ -411,6 +415,7 @@ export default {
   },
 
   async scheduled(controller, env) {
+    await writeSetting(env, "last_run", new Date().toISOString());
     const chatId = (await readSetting(env, "chat_id")) || (await linkChat(env));
     if (chatId) await deliverPending(env, chatId);
     if (new Date(controller.scheduledTime).getUTCMinutes() % 10 === 0) await cleanUp(env, Date.now());
