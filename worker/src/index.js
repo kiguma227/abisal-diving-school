@@ -12,22 +12,30 @@ const MAX_NAME = 80;
 const MAX_PHONE = 30;
 const MAX_COMMENT = 1000;
 const BATCH_SIZE = 10;
+const UPDATE_RETENTION = 2 * DAY;
+const SYNC_RETRY = 5 * MINUTE;
 const TELEGRAM_TIMEOUT = 10000;
 
 const COURSES = {
-  try: "Try dive (Bautismo de buceo)",
+  try: "Пробное погружение",
   open: "Open Water",
-  advanced: "Advanced (Avanzado)",
-  certified: "Dive for certified divers"
+  advanced: "Advanced",
+  certified: "Погружение для сертифицированных дайверов"
 };
 
 const EXPERIENCE = {
-  none: "Never dived",
-  try: "Has done a try dive",
-  certified: "Certified diver"
+  none: "Без опыта",
+  try: "Было пробное погружение",
+  certified: "Есть сертификат"
 };
 
-const LANGUAGES = { es: "Spanish", en: "English" };
+const LANGUAGES = { es: "испанский", en: "английский" };
+
+const ACTIONS = {
+  taken: { label: "Взял", status: "взял" },
+  callback: { label: "Перезвонить", status: "перезвонить" },
+  refused: { label: "Отказ", status: "отказ" }
+};
 
 function allowedOrigins(env) {
   return String(env.ALLOWED_ORIGINS || "")
@@ -212,41 +220,77 @@ function escapeHtml(value) {
   return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function formatMoment(value) {
+  return new Intl.DateTimeFormat("ru-RU", {
+    timeZone: TIME_ZONE,
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(new Date(value));
+}
+
 export function formatMessage(row) {
-  const diveDate = new Intl.DateTimeFormat("en-GB", {
+  const diveDate = new Intl.DateTimeFormat("ru-RU", {
     timeZone: "UTC",
     weekday: "long",
     day: "numeric",
     month: "long",
     year: "numeric"
   }).format(new Date(`${row.dive_date}T12:00:00Z`));
-  const received = new Intl.DateTimeFormat("en-GB", {
-    timeZone: TIME_ZONE,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23"
-  }).format(new Date(row.created_at));
+  const changed = row.status_changed_at ? ` (${formatMoment(row.status_changed_at)})` : "";
 
   const line = (label, value) => `<b>${label}:</b> ${escapeHtml(value)}`;
   return [
-    "<b>New booking request</b>",
+    "<b>Заявка с сайта</b>",
+    line("Статус", `${row.status}${changed}`),
     "",
-    line("Course", COURSES[row.course] || row.course),
-    line("Preferred date", diveDate),
-    line("Participants", row.people),
-    line("Experience", EXPERIENCE[row.experience] || row.experience),
+    line("Курс", COURSES[row.course] || row.course),
+    line("Желаемая дата", diveDate),
+    line("Участники", row.people),
+    line("Опыт", EXPERIENCE[row.experience] || row.experience),
     "",
-    line("Name", row.name),
-    line("Phone", row.phone),
-    line("Comment", row.comment || "None"),
+    line("Имя", row.name),
+    line("Телефон", row.phone),
+    line("Комментарий", row.comment || "нет"),
     "",
-    line("Page language", LANGUAGES[row.lang] || row.lang),
-    line("Received", `${received} (Alicante time)`),
-    line("Reference", row.id.slice(0, 8))
+    line("Язык страницы", LANGUAGES[row.lang] || row.lang),
+    line("Получена", `${formatMoment(row.created_at)} (время Аликанте)`),
+    line("Номер", row.id.slice(0, 8))
   ].join("\n");
+}
+
+function messageBody(row, chatId) {
+  return {
+    chat_id: chatId,
+    text: formatMessage(row),
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    reply_markup: {
+      inline_keyboard: [
+        Object.entries(ACTIONS).map(([code, action]) => ({
+          text: action.label,
+          callback_data: `s:${code}:${row.id}`
+        }))
+      ]
+    }
+  };
+}
+
+async function logError(env, source, detail, bookingId = null) {
+  console.error(source, detail);
+  try {
+    await env.DB.prepare("INSERT INTO errors (source, detail, booking_id) VALUES (?1, ?2, ?3)")
+      .bind(source, String(detail).slice(0, 300), bookingId)
+      .run();
+  } catch {
+    console.error("error_log_unavailable");
+  }
+}
+
+function describe(error) {
+  return error instanceof Error ? `${error.name}: ${error.message}` : "unknown";
 }
 
 async function telegram(env, method, payload) {
@@ -262,11 +306,19 @@ async function telegram(env, method, payload) {
     if (response.ok && data && data.ok === true) return { ok: true, result: data.result };
     return {
       ok: false,
+      status: response.status,
+      description: String((data && data.description) || ""),
       error: `telegram_${response.status}`,
       retryAfter: Number(data && data.parameters && data.parameters.retry_after) || 0
     };
   } catch (error) {
-    return { ok: false, error: error && error.name === "TimeoutError" ? "timeout" : "network", retryAfter: 0 };
+    return {
+      ok: false,
+      status: 0,
+      description: "",
+      error: error && error.name === "TimeoutError" ? "timeout" : "network",
+      retryAfter: 0
+    };
   }
 }
 
@@ -296,16 +348,15 @@ async function deliver(env, id, chatId) {
     .first();
   if (!row) return;
 
-  const sent = await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: formatMessage(row),
-    parse_mode: "HTML",
-    link_preview_options: { is_disabled: true }
-  });
+  const sent = await telegram(env, "sendMessage", messageBody(row, chatId));
 
   if (sent.ok) {
-    await env.DB.prepare("UPDATE bookings SET delivered_at = ?2, last_error = NULL WHERE id = ?1")
-      .bind(id, Date.now())
+    await env.DB.prepare(
+      `UPDATE bookings
+          SET delivered_at = ?2, last_error = NULL, message_id = ?3, message_status = ?4, next_attempt_at = ?2
+        WHERE id = ?1`
+    )
+      .bind(id, Date.now(), sent.result.message_id, row.status)
       .run();
     return;
   }
@@ -314,6 +365,7 @@ async function deliver(env, id, chatId) {
   await env.DB.prepare("UPDATE bookings SET last_error = ?2, next_attempt_at = ?3 WHERE id = ?1")
     .bind(id, sent.error, retryAt)
     .run();
+  await logError(env, "send_message", `${sent.error} ${sent.description}`.trim(), id);
 }
 
 async function deliverNew(env, id) {
@@ -321,29 +373,130 @@ async function deliverNew(env, id) {
   if (chatId) await deliver(env, id, chatId);
 }
 
-async function linkChat(env) {
-  if (!env.TELEGRAM_BOT_TOKEN || !env.LINK_CODE) return null;
-  const offset = Number(await readSetting(env, "update_offset")) || 0;
-  const updates = await telegram(env, "getUpdates", { offset, limit: 100, timeout: 0, allowed_updates: ["message"] });
-  if (!updates.ok) {
-    await writeSetting(env, "link_error", updates.error);
-    return null;
-  }
-  if (!updates.result.length) return null;
+async function ensureWebhook(env) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !env.PUBLIC_URL) return;
+  const url = `${env.PUBLIC_URL}/telegram`;
+  const marker = await keyedHash(env, `webhook:${url}:${env.TELEGRAM_WEBHOOK_SECRET}:${env.TELEGRAM_BOT_TOKEN}`);
+  if ((await readSetting(env, "webhook")) === marker) return;
 
-  const match = updates.result.find(
-    ({ message }) => message && message.chat.type === "private" && message.text === `/start ${env.LINK_CODE}`
-  );
-  if (match) await writeSetting(env, "chat_id", match.message.chat.id);
-  await writeSetting(env, "update_offset", updates.result[updates.result.length - 1].update_id + 1);
-  if (!match) return null;
-
-  const chatId = String(match.message.chat.id);
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: "Connected. New booking requests from the Abisal website will arrive in this chat."
+  const result = await telegram(env, "setWebhook", {
+    url,
+    secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+    allowed_updates: ["message", "callback_query"],
+    max_connections: 1
   });
-  return chatId;
+  if (result.ok) await writeSetting(env, "webhook", marker);
+  else await logError(env, "set_webhook", `${result.error} ${result.description}`.trim());
+}
+
+async function linkChat(env, message) {
+  if (!env.LINK_CODE || message.chat.type !== "private" || message.text !== `/start ${env.LINK_CODE}`) return;
+  const linked = await env.DB.prepare(
+    "INSERT INTO settings (key, value) VALUES ('chat_id', ?1) ON CONFLICT (key) DO NOTHING"
+  )
+    .bind(String(message.chat.id))
+    .run();
+  if (!linked.meta.changes) return;
+  await telegram(env, "sendMessage", {
+    chat_id: message.chat.id,
+    text: "Готово. Новые заявки с сайта Abisal будут приходить в этот чат."
+  });
+}
+
+async function syncMessage(env, id, chatId) {
+  for (let round = 0; round < 3; round += 1) {
+    const row = await env.DB.prepare(
+      "SELECT * FROM bookings WHERE id = ?1 AND message_id IS NOT NULL AND message_status IS NOT status"
+    )
+      .bind(id)
+      .first();
+    if (!row) return;
+
+    const edited = await telegram(env, "editMessageText", { ...messageBody(row, chatId), message_id: row.message_id });
+    const unchanged = edited.status === 400 && edited.description.includes("message is not modified");
+    if (!edited.ok && !unchanged) {
+      await logError(env, "edit_message", `${edited.error} ${edited.description}`.trim(), id);
+      if (edited.status !== 400) {
+        await env.DB.prepare("UPDATE bookings SET next_attempt_at = ?2 WHERE id = ?1")
+          .bind(id, Date.now() + Math.max(SYNC_RETRY, edited.retryAfter * 1000))
+          .run();
+        return;
+      }
+    }
+    await env.DB.prepare("UPDATE bookings SET message_status = ?2 WHERE id = ?1 AND message_id = ?3")
+      .bind(id, row.status, row.message_id)
+      .run();
+  }
+}
+
+async function syncPending(env, chatId) {
+  const pending = await env.DB.prepare(
+    `SELECT id FROM bookings
+      WHERE message_id IS NOT NULL AND message_status IS NOT status AND next_attempt_at <= ?1
+      ORDER BY next_attempt_at LIMIT ?2`
+  )
+    .bind(Date.now(), BATCH_SIZE)
+    .all();
+  for (const row of pending.results) await syncMessage(env, row.id, chatId);
+}
+
+async function changeStatus(env, updateId, id, status, messageId) {
+  const now = Date.now();
+  const fresh = "NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id = ?1)";
+  const [changed] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE bookings SET status = ?3, status_changed_at = ?4 WHERE id = ?2 AND status <> ?3 AND ${fresh}`
+    ).bind(updateId, id, status, now),
+    env.DB.prepare(
+      `UPDATE bookings
+          SET message_id = ?3, message_status = NULL, delivered_at = COALESCE(delivered_at, ?4)
+        WHERE id = ?2 AND message_id IS NOT ?3 AND ${fresh}`
+    ).bind(updateId, id, messageId, now),
+    env.DB.prepare(
+      "INSERT INTO telegram_updates (update_id, created_at) VALUES (?1, ?2) ON CONFLICT (update_id) DO NOTHING"
+    ).bind(updateId, now)
+  ]);
+  if (changed.meta.changes) return `Статус: ${status}`;
+  const row = await env.DB.prepare("SELECT status FROM bookings WHERE id = ?1").bind(id).first();
+  return row ? `Статус уже: ${row.status}` : "Заявка не найдена: она удалена из базы";
+}
+
+async function handlePress(env, updateId, query) {
+  const chatId = await readSetting(env, "chat_id");
+  if (!chatId || !query.message || String(query.message.chat.id) !== chatId || String(query.from.id) !== chatId) return;
+
+  const match = /^s:([a-z]+):([0-9a-f-]{36})$/.exec(query.data || "");
+  if (!match || !Object.hasOwn(ACTIONS, match[1])) return;
+  const id = match[2];
+
+  const text = await changeStatus(env, updateId, id, ACTIONS[match[1]].status, query.message.message_id);
+  const answered = await telegram(env, "answerCallbackQuery", { callback_query_id: query.id, text });
+  if (!answered.ok && answered.status !== 400) {
+    await logError(env, "answer_press", `${answered.error} ${answered.description}`.trim(), id);
+  }
+  await syncMessage(env, id, chatId);
+}
+
+async function handleTelegram(request, env) {
+  if (request.method !== "POST") return reply(405, { ok: false });
+  const received = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+  if (
+    !env.TELEGRAM_WEBHOOK_SECRET ||
+    (await keyedHash(env, received)) !== (await keyedHash(env, env.TELEGRAM_WEBHOOK_SECRET))
+  ) {
+    return reply(403, { ok: false });
+  }
+
+  const update = await request.json().catch(() => null);
+  if (!update || !Number.isInteger(update.update_id)) return reply(200, { ok: true });
+  try {
+    if (update.callback_query) await handlePress(env, update.update_id, update.callback_query);
+    else if (update.message) await linkChat(env, update.message);
+  } catch (error) {
+    await logError(env, "telegram_update", describe(error));
+    return reply(500, { ok: false });
+  }
+  return reply(200, { ok: true });
 }
 
 async function deliverPending(env, chatId) {
@@ -360,7 +513,9 @@ async function cleanUp(env, now) {
     env.DB.prepare("DELETE FROM bookings WHERE created_at < ?1").bind(now - RETENTION),
     env.DB.prepare("UPDATE bookings SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?1").bind(
       now - IP_RETENTION
-    )
+    ),
+    env.DB.prepare("DELETE FROM telegram_updates WHERE created_at < ?1").bind(now - UPDATE_RETENTION),
+    env.DB.prepare("DELETE FROM errors WHERE created_at < ?1").bind(new Date(now - RETENTION).toISOString())
   ]);
 }
 
@@ -393,13 +548,19 @@ async function handleBooking(request, env, ctx, origin) {
   const outcome = await save(env, booking, request.headers.get("CF-Connecting-IP") || "unknown", now);
   if (outcome === "limited") return reply(429, { ok: false, code: "limited" }, origin);
   if (outcome === "conflict") return reply(409, { ok: false, code: "conflict" }, origin);
-  if (outcome === "saved") ctx.waitUntil(deliverNew(env, booking.id));
+  if (outcome === "saved") {
+    ctx.waitUntil(
+      deliverNew(env, booking.id).catch((error) => logError(env, "deliver", describe(error), booking.id))
+    );
+  }
   return reply(outcome === "saved" ? 201 : 200, { ok: true, duplicate: outcome === "duplicate" }, origin);
 }
 
 export default {
   async fetch(request, env, ctx) {
-    if (new URL(request.url).pathname !== "/booking") return reply(404, { ok: false, code: "not_found" });
+    const { pathname } = new URL(request.url);
+    if (pathname === "/telegram") return handleTelegram(request, env);
+    if (pathname !== "/booking") return reply(404, { ok: false, code: "not_found" });
 
     const origin = request.headers.get("Origin");
     if (!origin || !allowedOrigins(env).includes(origin)) return reply(403, { ok: false, code: "forbidden" });
@@ -409,15 +570,29 @@ export default {
     try {
       return await handleBooking(request, env, ctx, origin);
     } catch (error) {
-      console.error("booking_failed", error && error.name);
+      await logError(env, "booking", describe(error));
       return reply(500, { ok: false, code: "server" }, origin);
     }
   },
 
   async scheduled(controller, env) {
-    await writeSetting(env, "last_run", new Date().toISOString());
-    const chatId = (await readSetting(env, "chat_id")) || (await linkChat(env));
-    if (chatId) await deliverPending(env, chatId);
-    if (new Date(controller.scheduledTime).getUTCMinutes() % 10 === 0) await cleanUp(env, Date.now());
+    const run = async (source, task) => {
+      try {
+        await task();
+      } catch (error) {
+        await logError(env, source, describe(error));
+      }
+    };
+    await run("last_run", () => writeSetting(env, "last_run", new Date().toISOString()));
+    await run("set_webhook", () => ensureWebhook(env));
+    await run("deliver", async () => {
+      const chatId = await readSetting(env, "chat_id");
+      if (!chatId) return;
+      await deliverPending(env, chatId);
+      await syncPending(env, chatId);
+    });
+    if (new Date(controller.scheduledTime).getUTCMinutes() % 10 === 0) {
+      await run("clean_up", () => cleanUp(env, Date.now()));
+    }
   }
 };

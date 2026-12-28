@@ -6,7 +6,8 @@
   "preview_urls": false,
   "observability": { "enabled": false },
   "vars": {
-    "ALLOWED_ORIGINS": "https://kiguma227.github.io"
+    "ALLOWED_ORIGINS": "https://kiguma227.github.io",
+    "PUBLIC_URL": "https://abisal-booking.diving--chool--ebsite.workers.dev"
   },
   "triggers": {
     "crons": ["* * * * *"]

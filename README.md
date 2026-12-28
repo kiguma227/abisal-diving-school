@@ -43,8 +43,8 @@ assets/
   images/          optimised WebP photos, og-image.jpg (1200×630), favicon.svg
   fonts/           Sora and Manrope, Latin subset, static .woff2 instances
 worker/
-  src/index.js     Cloudflare Worker: validation, storage, Telegram delivery, retries, clean-up
-  schema.sql       D1 database tables
+  src/index.js     Cloudflare Worker: validation, storage, Telegram delivery and buttons, retries, clean-up
+  migrations/      D1 database changes, applied in order
   wrangler.jsonc   Worker configuration (contains no secrets)
 README.md
 ```
@@ -57,21 +57,34 @@ The form posts JSON to a Cloudflare Worker, which runs entirely on Cloudflare's 
 2. It saves the request in D1. The page shows its success message only after this step.
 3. It sends the request to Telegram. If that fails, the cron trigger (every minute) retries after 1, 2, 4, 8 and 16 minutes, then every 30 minutes.
 
+### Lead statuses
+
+Every lead starts as `новая`. The Telegram message has three buttons, `Взял`, `Перезвонить` and `Отказ`, which set the status to `взял`, `перезвонить` or `отказ` in D1 and in the message itself.
+
+* Telegram sends presses to `/telegram` on the Worker. The Worker checks Telegram's secret token header and accepts presses only from the connected chat. It registers this webhook itself, on the first scheduled run after the address, bot token or secret changes.
+* Each Telegram update ID is stored for two days, so a press that Telegram delivers twice is applied once. Pressing the same button again changes nothing.
+* The status is saved before the message is edited. If the edit fails, the cron trigger retries it every 5 minutes.
+* Messages sent before this feature existed have no buttons.
+* Errors are stored in the `errors` table for 90 days, without personal data.
+
+### Limits and storage
+
 * **Duplicates:** the browser reuses one request ID when a visitor tries again, and identical details within 24 hours are stored once. If Telegram accepts a message but its reply is lost, that message can arrive twice.
 * **Rate limit:** 5 saved requests per hour from one IP address. Only a keyed hash of the address is stored, and it is removed within 24 hours.
 * **Retention:** requests are deleted from D1 within 90 days, delivered or not.
 
-To check that the backend is healthy, look in D1: `last_run` in the `settings` table shows the last scheduled run, and `last_error` in `bookings` shows why a delivery is waiting.
+To check that the backend is healthy, look in D1: `last_run` in the `settings` table shows the last scheduled run, `last_error` in `bookings` shows why a delivery is waiting, and the `errors` table lists everything that went wrong.
 
 Secrets are stored in Cloudflare and never in this repository:
 
 | Secret | Purpose |
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Token from @BotFather |
+| `TELEGRAM_WEBHOOK_SECRET` | Random value that Telegram sends with every update, so the Worker can recognise it |
 | `LINK_CODE` | Random code that connects a private chat: open `https://t.me/<bot>?start=<code>` |
 | `HASH_KEY` | Random key for hashing IP addresses and request fingerprints |
 
-To deploy a change, run `npx wrangler deploy` inside `worker/`. To send requests to a different chat, delete the `chat_id` row from the `settings` table, then open the link above from the new account. To replace a leaked token, revoke it in @BotFather and run `npx wrangler secret put TELEGRAM_BOT_TOKEN`.
+To deploy a change, run `npx wrangler d1 migrations apply abisal-bookings --remote` and then `npx wrangler deploy` inside `worker/`. The Worker's address stays the same. To send requests to a different chat, delete the `chat_id` row from the `settings` table, then open the link above from the new account. To replace a leaked token, revoke it in @BotFather and run `npx wrangler secret put TELEGRAM_BOT_TOKEN`.
 
 ## How the depth system works
 
