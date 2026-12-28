@@ -59,13 +59,24 @@ The form posts JSON to a Cloudflare Worker, which runs entirely on Cloudflare's 
 
 ### Lead statuses
 
-Every lead starts as `новая`. The Telegram message has three buttons, `Взял`, `Перезвонить` and `Отказ`, which set the status to `взял`, `перезвонить` or `отказ` in D1 and in the message itself.
+Every lead starts as `новая`. The Telegram message has three buttons: `Взял`, `Перезвонить` and `Отказ`. `Взял` and `Перезвонить` set the status in D1 and in the message itself. `Отказ` deletes the lead from D1 straight away, along with its message and reminder in the chat. This cannot be undone.
 
 * Telegram sends presses to `/telegram` on the Worker. The Worker checks Telegram's secret token header and accepts presses only from the connected chat. It registers this webhook itself, on the first scheduled run after the address, bot token or secret changes.
 * Each Telegram update ID is stored for two days, so a press that Telegram delivers twice is applied once. Pressing the same button again changes nothing.
+* For the weekly report, a refusal leaves only the date the lead was received, in the `refusals` table, for 90 days.
+* Telegram lets bots delete only messages from the last 48 hours. An older message is replaced with "Заявка удалена." instead, which removes the personal data.
 * The status is saved before the message is edited. If the edit fails, the cron trigger retries it every 5 minutes.
 * Messages sent before this feature existed have no buttons.
 * Errors are stored in the `errors` table for 90 days, without personal data.
+
+### Dive sessions
+
+Sessions are managed from the connected chat only:
+
+* `/add 15.01.2027 09:30 8` adds a session: date, Madrid time and number of places (1 to 50). Mondays, past times, dates more than a year ahead and a second session at the same time are refused.
+* `/sessions` lists the next 30 sessions, each with a cancel button that asks for confirmation.
+
+They are stored in the `sessions` table and deleted 90 days after they take place. The website does not show them yet.
 
 ### Reminders
 

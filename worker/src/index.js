@@ -17,6 +17,11 @@ const SYNC_RETRY = 5 * MINUTE;
 const REMINDER_AFTER = 2 * HOUR;
 const DAY_START = 9;
 const DAY_END = 20;
+const MAX_PLACES = 50;
+const SESSIONS_SHOWN = 30;
+const SESSIONS_AHEAD = 366 * DAY;
+const COMMANDS_VERSION = 1;
+const ADD_EXAMPLE = "/add 15.01.2027 09:30 8";
 const TELEGRAM_TIMEOUT = 10000;
 
 const COURSES = {
@@ -93,10 +98,26 @@ function alicanteTime(now) {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
+    minute: "2-digit",
     hourCycle: "h23"
   }).formatToParts(new Date(now));
   const pick = (type) => parts.find((part) => part.type === type).value;
-  return { date: `${pick("year")}-${pick("month")}-${pick("day")}`, hour: Number(pick("hour")) };
+  return {
+    date: `${pick("year")}-${pick("month")}-${pick("day")}`,
+    time: `${pick("hour")}:${pick("minute")}`,
+    hour: Number(pick("hour"))
+  };
+}
+
+function alicanteMoment(date, time) {
+  const base = Date.parse(`${date}T${time}:00Z`);
+  if (Number.isNaN(base)) return null;
+  for (const offset of [1, 2]) {
+    const moment = base - offset * HOUR;
+    const local = alicanteTime(moment);
+    if (local.date === date && local.time === time) return moment;
+  }
+  return null;
 }
 
 function parseDate(value) {
@@ -481,7 +502,13 @@ async function sendReminders(env, chatId, now) {
       parse_mode: "HTML",
       reply_parameters: { message_id: row.message_id, allow_sending_without_reply: true }
     });
-    if (sent.ok) continue;
+    if (sent.ok) {
+      const saved = await env.DB.prepare("UPDATE bookings SET reminder_message_id = ?2 WHERE id = ?1")
+        .bind(id, sent.result.message_id)
+        .run();
+      if (!saved.meta.changes) await queueRemoval(env, sent.result.message_id).run();
+      continue;
+    }
     if (sent.status) {
       await env.DB.prepare("UPDATE bookings SET reminded_at = NULL, next_attempt_at = ?2 WHERE id = ?1")
         .bind(id, now + Math.max(SYNC_RETRY, sent.retryAfter * 1000))
@@ -531,8 +558,11 @@ async function sendReport(env, chatId, now) {
   const last = shiftDate(today, -1);
   let text;
   try {
-    const recent = await env.DB.prepare("SELECT status, created_at FROM bookings WHERE created_at > ?1")
-      .bind(now - 9 * DAY)
+    const recent = await env.DB.prepare(
+      `SELECT status, created_at FROM bookings WHERE created_at > ?1
+       UNION ALL SELECT ?2, received_at FROM refusals WHERE received_at > ?1`
+    )
+      .bind(now - 9 * DAY, ACTIONS.refused.status)
       .all();
     text = formatReport(
       first,
@@ -551,6 +581,52 @@ async function sendReport(env, chatId, now) {
   if (sent.ok) return;
   if (sent.status) await release();
   await logError(env, "send_report", `${sent.error} ${sent.description}`.trim());
+}
+
+function queueRemoval(env, messageId) {
+  return env.DB.prepare(
+    "INSERT INTO message_removals (message_id) VALUES (?1) ON CONFLICT (message_id) DO NOTHING"
+  ).bind(messageId);
+}
+
+async function removeMessages(env, chatId) {
+  const now = Date.now();
+  const due = await env.DB.prepare("SELECT message_id FROM message_removals WHERE next_attempt_at <= ?1 LIMIT ?2")
+    .bind(now, BATCH_SIZE)
+    .all();
+  for (const { message_id: messageId } of due.results) {
+    let result = await telegram(env, "deleteMessage", { chat_id: chatId, message_id: messageId });
+    if (result.status === 400) {
+      result = await telegram(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        text: "Заявка удалена."
+      });
+    }
+    if (result.ok || result.status === 400) {
+      await env.DB.prepare("DELETE FROM message_removals WHERE message_id = ?1").bind(messageId).run();
+      continue;
+    }
+    await env.DB.prepare("UPDATE message_removals SET next_attempt_at = ?2 WHERE message_id = ?1")
+      .bind(messageId, now + Math.max(SYNC_RETRY, result.retryAfter * 1000))
+      .run();
+    await logError(env, "remove_message", `${result.error} ${result.description}`.trim());
+  }
+}
+
+async function refuse(env, id, messageId) {
+  const results = await env.DB.batch([
+    env.DB.prepare("INSERT INTO refusals (received_at) SELECT created_at FROM bookings WHERE id = ?1").bind(id),
+    env.DB.prepare(
+      `INSERT INTO message_removals (message_id)
+       SELECT message_id FROM bookings WHERE id = ?1 AND message_id IS NOT NULL
+       UNION SELECT reminder_message_id FROM bookings WHERE id = ?1 AND reminder_message_id IS NOT NULL
+       ON CONFLICT (message_id) DO NOTHING`
+    ).bind(id),
+    queueRemoval(env, messageId),
+    env.DB.prepare("DELETE FROM bookings WHERE id = ?1").bind(id)
+  ]);
+  return results[3].meta.changes ? "Отказ: заявка удалена" : "Заявка уже удалена";
 }
 
 async function changeStatus(env, updateId, id, status, messageId) {
@@ -574,20 +650,163 @@ async function changeStatus(env, updateId, id, status, messageId) {
   return row ? `Статус уже: ${row.status}` : "Заявка не найдена: она удалена из базы";
 }
 
+async function send(env, source, method, payload) {
+  const result = await telegram(env, method, payload);
+  const expected = result.status === 400 && (method === "answerCallbackQuery" || result.description.includes("not modified"));
+  if (!result.ok && !expected) await logError(env, source, `${result.error} ${result.description}`.trim());
+}
+
+function formatSession(startsAt) {
+  return new Intl.DateTimeFormat("ru-RU", {
+    timeZone: TIME_ZONE,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(new Date(startsAt));
+}
+
+async function sessionList(env, now) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, starts_at, places FROM sessions WHERE cancelled_at IS NULL AND starts_at > ?1 ORDER BY starts_at LIMIT ?2"
+  )
+    .bind(now, SESSIONS_SHOWN + 1)
+    .all();
+  if (!results.length) return { text: `Погружений пока нет.\nДобавить: ${ADD_EXAMPLE}` };
+
+  const shown = results.slice(0, SESSIONS_SHOWN);
+  const lines = shown.map((row) => `${formatSession(row.starts_at)}. Мест: ${row.places}`);
+  if (results.length > shown.length) lines.push(`Показаны ближайшие ${SESSIONS_SHOWN}.`);
+  return {
+    text: ["Ближайшие погружения:", ...lines].join("\n\n"),
+    reply_markup: {
+      inline_keyboard: shown.map((row) => [
+        { text: `Отменить: ${formatMoment(row.starts_at)}`, callback_data: `c:ask:${row.id}` }
+      ])
+    }
+  };
+}
+
+async function addSession(env, updateId, args, now) {
+  const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,2}):(\d{2})\s+(\d{1,3})$/.exec(args);
+  if (!match) return `Напишите дату, время и число мест, например:\n${ADD_EXAMPLE}`;
+  const [, day, month, year, hours, minutes, places] = match;
+  const date = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  const calendar = parseDate(date);
+  const startsAt = calendar && alicanteMoment(date, `${hours.padStart(2, "0")}:${minutes}`);
+  if (!startsAt) return "Такой даты или времени не существует. Проверьте и отправьте ещё раз.";
+  if (startsAt <= now) return "Это время уже прошло. Укажите будущую дату.";
+  if (startsAt > now + SESSIONS_AHEAD) return "Погружение можно добавить не больше чем на год вперёд.";
+  if (calendar.getUTCDay() === 1) return "По понедельникам школа закрыта. Выберите другой день.";
+  if (Number(places) < 1 || Number(places) > MAX_PLACES) return `Число мест должно быть от 1 до ${MAX_PLACES}.`;
+
+  await env.DB.prepare(
+    "INSERT INTO sessions (starts_at, places, update_id, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING"
+  )
+    .bind(startsAt, Number(places), updateId, now)
+    .run();
+  const added = await env.DB.prepare("SELECT id FROM sessions WHERE update_id = ?1").bind(updateId).first();
+  return added
+    ? `Погружение добавлено: ${formatSession(startsAt)}. Мест: ${Number(places)}`
+    : `На это время погружение уже есть: ${formatSession(startsAt)}`;
+}
+
+async function handleMessage(env, updateId, message) {
+  const chatId = await readSetting(env, "chat_id");
+  if (!chatId) return linkChat(env, message);
+  if (String(message.chat.id) !== chatId || !message.from || String(message.from.id) !== chatId) return;
+
+  const match = /^\/([a-z]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(message.text || "");
+  if (!match) return;
+  const now = Date.now();
+  let answer = {
+    text: `Команды:\n${ADD_EXAMPLE} — добавить погружение (дата, время, число мест)\n/sessions — список и отмена погружений`
+  };
+  if (match[1].toLowerCase() === "add") {
+    answer = { text: await addSession(env, updateId, (match[2] || "").trim(), now) };
+  } else if (match[1].toLowerCase() === "sessions") {
+    answer = await sessionList(env, now);
+  }
+  await send(env, "answer_command", "sendMessage", { chat_id: chatId, ...answer });
+}
+
+async function handleSessionPress(env, chatId, query, action, id) {
+  const now = Date.now();
+  let toast = "";
+  let view = null;
+  if (action === "yes") {
+    const cancelled = await env.DB.prepare(
+      "UPDATE sessions SET cancelled_at = ?2 WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2"
+    )
+      .bind(id, now)
+      .run();
+    toast = cancelled.meta.changes ? "Погружение отменено" : "Погружение уже отменено или прошло";
+  } else if (action === "ask") {
+    const row = await env.DB.prepare(
+      "SELECT starts_at FROM sessions WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2"
+    )
+      .bind(id, now)
+      .first();
+    if (row) {
+      view = {
+        text: `Отменить погружение: ${formatSession(row.starts_at)}?`,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "Да, отменить", callback_data: `c:yes:${id}` },
+              { text: "Нет", callback_data: `c:no:${id}` }
+            ]
+          ]
+        }
+      };
+    } else {
+      toast = "Погружение уже отменено или прошло";
+    }
+  }
+  await send(env, "answer_press", "answerCallbackQuery", { callback_query_id: query.id, text: toast });
+  await send(env, "session_list", "editMessageText", {
+    chat_id: chatId,
+    message_id: query.message.message_id,
+    ...(view || (await sessionList(env, now)))
+  });
+}
+
 async function handlePress(env, updateId, query) {
   const chatId = await readSetting(env, "chat_id");
   if (!chatId || !query.message || String(query.message.chat.id) !== chatId || String(query.from.id) !== chatId) return;
 
+  const session = /^c:(ask|yes|no):(\d{1,15})$/.exec(query.data || "");
+  if (session) return handleSessionPress(env, chatId, query, session[1], Number(session[2]));
+
   const match = /^s:([a-z]+):([0-9a-f-]{36})$/.exec(query.data || "");
   if (!match || !Object.hasOwn(ACTIONS, match[1])) return;
   const id = match[2];
+  const messageId = query.message.message_id;
+  const refused = match[1] === "refused";
 
-  const text = await changeStatus(env, updateId, id, ACTIONS[match[1]].status, query.message.message_id);
-  const answered = await telegram(env, "answerCallbackQuery", { callback_query_id: query.id, text });
-  if (!answered.ok && answered.status !== 400) {
-    await logError(env, "answer_press", `${answered.error} ${answered.description}`.trim(), id);
-  }
-  await syncMessage(env, id, chatId);
+  const text = refused
+    ? await refuse(env, id, messageId)
+    : await changeStatus(env, updateId, id, ACTIONS[match[1]].status, messageId);
+  await send(env, "answer_press", "answerCallbackQuery", { callback_query_id: query.id, text });
+  if (refused) await removeMessages(env, chatId);
+  else await syncMessage(env, id, chatId);
+}
+
+async function ensureCommands(env, chatId) {
+  const marker = `${chatId}:${COMMANDS_VERSION}`;
+  if ((await readSetting(env, "commands")) === marker) return;
+  const result = await telegram(env, "setMyCommands", {
+    commands: [
+      { command: "add", description: "Добавить погружение" },
+      { command: "sessions", description: "Список погружений" }
+    ],
+    scope: { type: "chat", chat_id: Number(chatId) }
+  });
+  if (result.ok) await writeSetting(env, "commands", marker);
+  else await logError(env, "set_commands", `${result.error} ${result.description}`.trim());
 }
 
 async function handleTelegram(request, env) {
@@ -604,7 +823,7 @@ async function handleTelegram(request, env) {
   if (!update || !Number.isInteger(update.update_id)) return reply(200, { ok: true });
   try {
     if (update.callback_query) await handlePress(env, update.update_id, update.callback_query);
-    else if (update.message) await linkChat(env, update.message);
+    else if (update.message) await handleMessage(env, update.update_id, update.message);
   } catch (error) {
     await logError(env, "telegram_update", describe(error));
     return reply(500, { ok: false });
@@ -627,6 +846,8 @@ async function cleanUp(env, now) {
     env.DB.prepare("UPDATE bookings SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?1").bind(
       now - IP_RETENTION
     ),
+    env.DB.prepare("DELETE FROM refusals WHERE received_at < ?1").bind(now - RETENTION),
+    env.DB.prepare("DELETE FROM sessions WHERE starts_at < ?1").bind(now - RETENTION),
     env.DB.prepare("DELETE FROM telegram_updates WHERE created_at < ?1").bind(now - UPDATE_RETENTION),
     env.DB.prepare("DELETE FROM errors WHERE created_at < ?1").bind(new Date(now - RETENTION).toISOString())
   ]);
@@ -706,9 +927,11 @@ export default {
     if (chatId) {
       await run("deliver", () => deliverPending(env, chatId));
       await run("sync", () => syncPending(env, chatId));
+      await run("removals", () => removeMessages(env, chatId));
       await run("reminders", () => sendReminders(env, chatId, now));
       await run("report", () => sendReport(env, chatId, now));
     }
+    if (chatId && new Date(now).getUTCMinutes() % 5 === 0) await run("commands", () => ensureCommands(env, chatId));
     if (new Date(now).getUTCMinutes() % 10 === 0) {
       await run("clean_up", () => cleanUp(env, Date.now()));
     }
