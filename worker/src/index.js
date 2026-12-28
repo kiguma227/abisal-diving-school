@@ -20,6 +20,9 @@ const DAY_END = 20;
 const MAX_PLACES = 50;
 const SESSIONS_SHOWN = 30;
 const SESSIONS_AHEAD = 366 * DAY;
+const SESSIONS_ONLINE = 40;
+const BOOKING_CLOSES = "18:00";
+const PEOPLE_PER_MESSAGE = 30;
 const COMMANDS_VERSION = 1;
 const ADD_EXAMPLE = "/add 15.01.2027 09:30 8";
 const TELEGRAM_TIMEOUT = 10000;
@@ -139,13 +142,17 @@ export function validate(input, now) {
     name: singleLine(input.name),
     phone: singleLine(input.phone),
     comment: multiLine(input.comment),
-    lang: Object.hasOwn(LANGUAGES, input.lang) ? input.lang : "es"
+    lang: Object.hasOwn(LANGUAGES, input.lang) ? input.lang : "es",
+    session: input.session === undefined ? null : input.session,
+    time: null
   };
 
   if (typeof booking.course !== "string" || !Object.hasOwn(COURSES, booking.course)) errors.course = "course";
 
   const date = parseDate(booking.date);
-  if (!date) errors.date = "dateRequired";
+  if (booking.session !== null) {
+    if (!Number.isSafeInteger(booking.session) || booking.session < 1) errors.session = "sessionGone";
+  } else if (!date) errors.date = "dateRequired";
   else if (booking.date < alicanteTime(now).date) errors.date = "datePast";
   else if (date.getUTCDay() === 1) errors.date = "dateMonday";
 
@@ -188,6 +195,35 @@ async function keyedHash(env, value) {
   return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function closingTime(startsAt) {
+  return alicanteMoment(shiftDate(alicanteTime(startsAt).date, -1), BOOKING_CLOSES);
+}
+
+const TAKEN = "(SELECT COALESCE(SUM(people), 0) FROM bookings WHERE session_id = sessions.id)";
+
+async function openSessions(env, now) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, starts_at, places - ${TAKEN} AS free FROM sessions
+      WHERE cancelled_at IS NULL AND starts_at > ?1 ORDER BY starts_at LIMIT ?2`
+  )
+    .bind(now, SESSIONS_ONLINE)
+    .all();
+  return results
+    .filter((row) => closingTime(row.starts_at) > now)
+    .map((row) => ({ id: row.id, startsAt: row.starts_at, free: Math.max(0, row.free) }));
+}
+
+async function attachSession(env, booking, now) {
+  const row = await env.DB.prepare("SELECT starts_at FROM sessions WHERE id = ?1 AND cancelled_at IS NULL")
+    .bind(booking.session)
+    .first();
+  if (!row || closingTime(row.starts_at) <= now) return false;
+  const { date, time } = alicanteTime(row.starts_at);
+  booking.date = date;
+  booking.time = time;
+  return true;
+}
+
 async function save(env, booking, ip, now) {
   const fingerprint = await keyedHash(
     env,
@@ -199,17 +235,22 @@ async function save(env, booking, ip, now) {
       booking.experience,
       booking.name.toLowerCase(),
       booking.phone.replace(/\D/g, ""),
-      booking.comment
+      booking.comment,
+      ...(booking.session === null ? [] : [booking.session])
     ])
   );
   const ipHash = await keyedHash(env, `ip:${ip}`);
 
   const inserted = await env.DB.prepare(
     `INSERT INTO bookings
-       (id, fingerprint, ip_hash, course, dive_date, people, experience, name, phone, comment, lang, created_at, next_attempt_at)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12
+       (id, fingerprint, ip_hash, course, dive_date, people, experience, name, phone, comment, lang, created_at, next_attempt_at,
+        session_id, dive_time)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?16, ?17
      WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE fingerprint = ?2 AND created_at > ?13)
        AND (SELECT COUNT(*) FROM bookings WHERE ip_hash = ?3 AND created_at > ?14) < ?15
+       AND (?16 IS NULL OR EXISTS (
+         SELECT 1 FROM sessions WHERE id = ?16 AND cancelled_at IS NULL AND places - ${TAKEN} >= ?6
+       ))
      ON CONFLICT (id) DO NOTHING`
   )
     .bind(
@@ -227,7 +268,9 @@ async function save(env, booking, ip, now) {
       now,
       now - DUPLICATE_WINDOW,
       now - RATE_WINDOW,
-      RATE_LIMIT
+      RATE_LIMIT,
+      booking.session,
+      booking.time
     )
     .run();
 
@@ -241,7 +284,16 @@ async function save(env, booking, ip, now) {
 
   if (existing.results.some((row) => row.fingerprint === fingerprint)) return "duplicate";
   if (existing.results.length) return "conflict";
-  return "limited";
+  if (booking.session === null) return "limited";
+
+  const reason = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM bookings WHERE ip_hash = ?1 AND created_at > ?2) AS recent,
+            EXISTS (SELECT 1 FROM sessions WHERE id = ?3 AND cancelled_at IS NULL) AS active`
+  )
+    .bind(ipHash, now - RATE_WINDOW, booking.session)
+    .first();
+  if (reason.recent >= RATE_LIMIT) return "limited";
+  return reason.active ? "sessionFull" : "sessionGone";
 }
 
 function escapeHtml(value) {
@@ -271,11 +323,11 @@ export function formatMessage(row) {
 
   const line = (label, value) => `<b>${label}:</b> ${escapeHtml(value)}`;
   return [
-    "<b>Заявка с сайта</b>",
+    row.session_id ? "<b>Запись на погружение</b>" : "<b>Заявка с сайта</b>",
     line("Статус", `${row.status}${changed}`),
     "",
     line("Курс", COURSES[row.course] || row.course),
-    line("Желаемая дата", diveDate),
+    row.session_id ? line("Погружение", `${diveDate} в ${row.dive_time}`) : line("Желаемая дата", diveDate),
     line("Участники", row.people),
     line("Опыт", EXPERIENCE[row.experience] || row.experience),
     "",
@@ -671,14 +723,15 @@ function formatSession(startsAt) {
 
 async function sessionList(env, now) {
   const { results } = await env.DB.prepare(
-    "SELECT id, starts_at, places FROM sessions WHERE cancelled_at IS NULL AND starts_at > ?1 ORDER BY starts_at LIMIT ?2"
+    `SELECT id, starts_at, places, places - ${TAKEN} AS free FROM sessions
+      WHERE cancelled_at IS NULL AND starts_at > ?1 ORDER BY starts_at LIMIT ?2`
   )
     .bind(now, SESSIONS_SHOWN + 1)
     .all();
   if (!results.length) return { text: `Погружений пока нет.\nДобавить: ${ADD_EXAMPLE}` };
 
   const shown = results.slice(0, SESSIONS_SHOWN);
-  const lines = shown.map((row) => `${formatSession(row.starts_at)}. Мест: ${row.places}`);
+  const lines = shown.map((row) => `${formatSession(row.starts_at)}. Свободно: ${row.free} из ${row.places}`);
   if (results.length > shown.length) lines.push(`Показаны ближайшие ${SESSIONS_SHOWN}.`);
   return {
     text: ["Ближайшие погружения:", ...lines].join("\n\n"),
@@ -709,8 +762,9 @@ async function addSession(env, updateId, args, now) {
     .bind(startsAt, Number(places), updateId, now)
     .run();
   const added = await env.DB.prepare("SELECT id FROM sessions WHERE update_id = ?1").bind(updateId).first();
+  const closed = closingTime(startsAt) <= now ? "\nЗапись на сайте для него уже закрыта: она идёт до 18:00 накануне." : "";
   return added
-    ? `Погружение добавлено: ${formatSession(startsAt)}. Мест: ${Number(places)}`
+    ? `Погружение добавлено: ${formatSession(startsAt)}. Мест: ${Number(places)}${closed}`
     : `На это время погружение уже есть: ${formatSession(startsAt)}`;
 }
 
@@ -733,26 +787,50 @@ async function handleMessage(env, updateId, message) {
   await send(env, "answer_command", "sendMessage", { chat_id: chatId, ...answer });
 }
 
+async function sendCancelledPeople(env, chatId, id) {
+  const { results } = await env.DB.prepare(
+    `SELECT bookings.name, bookings.phone, bookings.people, sessions.starts_at
+       FROM bookings JOIN sessions ON sessions.id = bookings.session_id
+      WHERE sessions.id = ?1 ORDER BY bookings.created_at`
+  )
+    .bind(id)
+    .all();
+  for (let start = 0; start < results.length; start += PEOPLE_PER_MESSAGE) {
+    await send(env, "cancelled_people", "sendMessage", {
+      chat_id: chatId,
+      text: [
+        `Погружение отменено: ${formatSession(results[0].starts_at)}`,
+        "Сообщите этим людям, сайт их не уведомляет:",
+        "",
+        ...results.slice(start, start + PEOPLE_PER_MESSAGE).map((row) => `${row.name}, ${row.phone}, человек: ${row.people}`)
+      ].join("\n"),
+      link_preview_options: { is_disabled: true }
+    });
+  }
+}
+
 async function handleSessionPress(env, chatId, query, action, id) {
   const now = Date.now();
   let toast = "";
   let view = null;
+  let notify = false;
   if (action === "yes") {
     const cancelled = await env.DB.prepare(
       "UPDATE sessions SET cancelled_at = ?2 WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2"
     )
       .bind(id, now)
       .run();
-    toast = cancelled.meta.changes ? "Погружение отменено" : "Погружение уже отменено или прошло";
+    notify = cancelled.meta.changes > 0;
+    toast = notify ? "Погружение отменено" : "Погружение уже отменено или прошло";
   } else if (action === "ask") {
     const row = await env.DB.prepare(
-      "SELECT starts_at FROM sessions WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2"
+      `SELECT starts_at, ${TAKEN} AS taken FROM sessions WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2`
     )
       .bind(id, now)
       .first();
     if (row) {
       view = {
-        text: `Отменить погружение: ${formatSession(row.starts_at)}?`,
+        text: `Отменить погружение: ${formatSession(row.starts_at)}?\nЗаписано человек: ${row.taken}`,
         reply_markup: {
           inline_keyboard: [
             [
@@ -772,6 +850,7 @@ async function handleSessionPress(env, chatId, query, action, id) {
     message_id: query.message.message_id,
     ...(view || (await sessionList(env, now)))
   });
+  if (notify) await sendCancelledPeople(env, chatId, id);
 }
 
 async function handlePress(env, updateId, query) {
@@ -842,7 +921,10 @@ async function deliverPending(env, chatId) {
 
 async function cleanUp(env, now) {
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM bookings WHERE created_at < ?1").bind(now - RETENTION),
+    env.DB.prepare("DELETE FROM bookings WHERE session_id IS NULL AND created_at < ?1").bind(now - RETENTION),
+    env.DB.prepare("DELETE FROM bookings WHERE session_id IS NOT NULL AND dive_date <= ?1").bind(
+      shiftDate(alicanteTime(now).date, -89)
+    ),
     env.DB.prepare("UPDATE bookings SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND created_at < ?1").bind(
       now - IP_RETENTION
     ),
@@ -876,12 +958,18 @@ async function handleBooking(request, env, ctx, origin) {
 
   const now = Date.now();
   const { booking, errors, validId } = validate(input, now);
+  if (booking.session !== null && !errors.session && !(await attachSession(env, booking, now))) {
+    errors.session = "sessionGone";
+  }
   if (Object.keys(errors).length) return reply(422, { ok: false, code: "invalid", fields: errors }, origin);
   if (!validId) return reply(400, { ok: false, code: "malformed" }, origin);
 
   const outcome = await save(env, booking, request.headers.get("CF-Connecting-IP") || "unknown", now);
   if (outcome === "limited") return reply(429, { ok: false, code: "limited" }, origin);
   if (outcome === "conflict") return reply(409, { ok: false, code: "conflict" }, origin);
+  if (outcome === "sessionFull" || outcome === "sessionGone") {
+    return reply(422, { ok: false, code: "invalid", fields: { session: outcome } }, origin);
+  }
   if (outcome === "saved") {
     ctx.waitUntil(
       deliverNew(env, booking.id).catch((error) => logError(env, "deliver", describe(error), booking.id))
@@ -894,10 +982,19 @@ export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/telegram") return handleTelegram(request, env);
-    if (pathname !== "/booking") return reply(404, { ok: false, code: "not_found" });
+    if (pathname !== "/booking" && pathname !== "/sessions") return reply(404, { ok: false, code: "not_found" });
 
     const origin = request.headers.get("Origin");
     if (!origin || !allowedOrigins(env).includes(origin)) return reply(403, { ok: false, code: "forbidden" });
+    if (pathname === "/sessions") {
+      if (request.method !== "GET") return reply(405, { ok: false, code: "method" }, origin);
+      try {
+        return reply(200, { ok: true, sessions: await openSessions(env, Date.now()) }, origin);
+      } catch (error) {
+        await logError(env, "sessions", describe(error));
+        return reply(500, { ok: false, code: "server" }, origin);
+      }
+    }
     if (request.method === "OPTIONS") return preflight(origin);
     if (request.method !== "POST") return reply(405, { ok: false, code: "method" }, origin);
 

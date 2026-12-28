@@ -224,6 +224,7 @@
       else if (type === "eur") out = fmt.currency(num);
       else if (type === "eur+") out = fmt.currency(num, true);
       else if (type === "h") out = fmt.hours(num);
+      else if (type === "t") out = fmt.time(raw);
       else if (type === "wd") out = fmt.weekday(num);
       else if (type === "year") out = String(new Date().getFullYear());
       vars[name] = out;

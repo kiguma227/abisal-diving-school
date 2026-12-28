@@ -14,7 +14,7 @@ python -m http.server 8765
 
 Then visit `http://127.0.0.1:8765/`. Add `?lang=en` or `?lang=es` to force a language.
 
-There is no build step, no package manager, and no external request on page load: no CDN, no Google Fonts, no analytics, no cookies, no embedded map. The only external request is the booking form's own submission.
+There is no build step, no package manager, and no external request on page load: no CDN, no Google Fonts, no analytics, no cookies, no embedded map. The only external requests go to the booking Worker: loading the open dive sessions when the visitor gets near the form, and submitting the form.
 
 The form can only submit from the published site. Opened from `file://` or a local server, the page works but the backend refuses the request, because it only accepts the origins listed in `worker/wrangler.jsonc`.
 
@@ -76,7 +76,13 @@ Sessions are managed from the connected chat only:
 * `/add 15.01.2027 09:30 8` adds a session: date, Madrid time and number of places (1 to 50). Mondays, past times, dates more than a year ahead and a second session at the same time are refused.
 * `/sessions` lists the next 30 sessions, each with a cancel button that asks for confirmation.
 
-They are stored in the `sessions` table and deleted 90 days after they take place. The website does not show them yet.
+The website loads the open sessions from `/sessions` on the Worker when the visitor gets near the form, and shows the free places. If there are none, or the list cannot load, the form asks for a preferred date as before. Visitors can always choose "Another date".
+
+* **Free places:** the total minus the people in bookings that still exist, so `Отказ` frees the places by deleting the booking. The check is part of the SQL statement that saves the booking, so two people cannot take the same last place.
+* **Closing time:** online booking for a session closes at 18:00 Madrid time the day before.
+* **Cancelling a session:** the bot shows how many people are booked, then sends their names and phone numbers. The website does not notify them.
+
+Sessions are stored in the `sessions` table and deleted 90 days after they take place.
 
 ### Reminders
 
@@ -90,7 +96,7 @@ Every Monday from 9:00 Madrid time, the bot sends one report on leads received i
 
 * **Duplicates:** the browser reuses one request ID when a visitor tries again, and identical details within 24 hours are stored once. If Telegram accepts a message but its reply is lost, that message can arrive twice.
 * **Rate limit:** 5 saved requests per hour from one IP address. Only a keyed hash of the address is stored, and it is removed within 24 hours.
-* **Retention:** requests are deleted from D1 within 90 days, delivered or not.
+* **Retention:** requests are deleted from D1 within 90 days, delivered or not. For session bookings, the 90 days start on the day of the dive.
 
 To check that the backend is healthy, look in D1: `last_run` in the `settings` table shows the last scheduled run, `last_error` in `bookings` shows why a delivery is waiting, and the `errors` table lists everything that went wrong.
 

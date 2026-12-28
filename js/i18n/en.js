@@ -193,6 +193,14 @@ window.ABISAL_I18N.en = {
     lead: "Tell us what you'd like to do and when. We confirm every booking according to sea conditions.",
     course: "Course",
     coursePlaceholder: "Choose a course",
+    session: "Dive session",
+    sessionPlaceholder: "Choose a session",
+    sessionOther: "Another date",
+    sessionOption: "{when}: {places}",
+    sessionHint: "Alicante time. Online booking closes at {time} the day before.",
+    placesOne: "{n} left",
+    placesMany: "{n} left",
+    placesNone: "full",
     date: "Preferred date",
     dateHint: "{from} to {to}",
     people: "Participants",
@@ -211,11 +219,15 @@ window.ABISAL_I18N.en = {
     privacyBefore: "I have read and accept the",
     privacyLink: "privacy policy",
     submit: "Send request",
+    submitSession: "Book session",
     sending: "Sending…",
     note: "We'll only use your details to handle this request.",
     errors: {
       summary: "Please check the highlighted fields to continue.",
       course: "Choose a course.",
+      sessionRequired: "Choose a session or another date.",
+      sessionFull: "This session doesn't have enough places left for your group. Choose another session or fewer participants.",
+      sessionGone: "This session is no longer open for booking. Choose another one.",
       dateRequired: "Choose a date.",
       datePast: "Choose today or a later date.",
       dateMonday: "We don't dive on Mondays. Choose another day.",
@@ -236,7 +248,10 @@ window.ABISAL_I18N.en = {
       title: "Request received",
       text: "We'll confirm your dive within {hours}, taking sea conditions into account.",
       again: "Make another request",
-      live: "Request received. We'll confirm your dive within {hours}, taking sea conditions into account."
+      live: "Request received. We'll confirm your dive within {hours}, taking sea conditions into account.",
+      sessionTitle: "Session booked",
+      sessionText: "Your place is reserved. We'll contact you if sea conditions change the plan.",
+      sessionLive: "Session booked. Your place is reserved. We'll contact you if sea conditions change the plan."
     }
   },
   info: {
@@ -266,7 +281,7 @@ window.ABISAL_I18N.en = {
     whereTitle: "Where they are kept",
     where: "Requests are stored with Cloudflare and reach us through Telegram. Both companies may process data outside the European Union.",
     longTitle: "For how long",
-    long: "We delete requests from our database within 90 days. The Telegram message stays in a private chat until we delete it.",
+    long: "We delete requests from our database within 90 days. If you book a scheduled session, the 90 days start on the day of the dive. The Telegram message stays in a private chat until we delete it.",
     rightsTitle: "Your rights",
     rights: "You can ask to see, correct or delete your details, or object to their use, through the contact details on this page. You can also complain to the Spanish Data Protection Agency."
   },

@@ -599,8 +599,18 @@
                 <p class="field__error" id="f-course-error" hidden></p>
               </div>
 
+              <div class="field" id="session-field" hidden>
+                <label class="field__label" for="f-session" data-i18n="booking.session">Salida</label>
+                <div class="select">
+                  <select class="field__control" id="f-session" name="session" aria-describedby="f-session-hint f-session-error"></select>
+                  <svg class="icon select__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 10l5 5 5-5"/></svg>
+                </div>
+                <p class="field__hint" id="f-session-hint" data-i18n="booking.sessionHint" data-vars="time=t:18:00">Hora de Alicante. La reserva en línea se cierra a las 18:00 del día anterior.</p>
+                <p class="field__error" id="f-session-error" hidden></p>
+              </div>
+
               <div class="form__row">
-                <div class="field">
+                <div class="field" id="date-field">
                   <label class="field__label" for="f-date" data-i18n="booking.date">Fecha preferida</label>
                   <input class="field__control" id="f-date" name="date" type="date" required aria-describedby="f-date-hint f-date-error">
                   <p class="field__hint" id="f-date-hint" data-i18n="booking.dateHint" data-vars="from=wd:2;to=wd:0">De martes a domingo</p>
@@ -675,7 +685,7 @@
             <div class="confirm" id="booking-confirm" hidden>
               <svg class="confirm__icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="21"/><path d="M14.5 24.5l6.5 6.5L33.5 17"/></svg>
               <h3 class="confirm__title" id="confirm-title" tabindex="-1" data-i18n="booking.success.title">Solicitud recibida</h3>
-              <p class="confirm__text" data-i18n="booking.success.text" data-vars="hours=h:24">Confirmaremos tu inmersión en un plazo de 24 horas, teniendo en cuenta el estado del mar.</p>
+              <p class="confirm__text" id="confirm-text" data-i18n="booking.success.text" data-vars="hours=h:24">Confirmaremos tu inmersión en un plazo de 24 horas, teniendo en cuenta el estado del mar.</p>
               <dl class="facts confirm__summary" id="confirm-summary"></dl>
               <button class="btn btn--glass btn--on-dark" type="button" id="confirm-again"><span class="btn__label" data-i18n="booking.success.again">Hacer otra solicitud</span></button>
             </div>
@@ -786,7 +796,7 @@
       <h3 data-i18n="privacy.whereTitle">Dónde se guardan</h3>
       <p data-i18n="privacy.where">Las solicitudes se guardan en Cloudflare y nos llegan por Telegram. Ambas empresas pueden tratar datos fuera de la Unión Europea.</p>
       <h3 data-i18n="privacy.longTitle">Durante cuánto tiempo</h3>
-      <p data-i18n="privacy.long">Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.</p>
+      <p data-i18n="privacy.long">Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. Si reservas una salida programada, los 90 días cuentan desde el día de la inmersión. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.</p>
       <h3 data-i18n="privacy.rightsTitle">Tus derechos</h3>
       <p data-i18n="privacy.rights">Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. También puedes reclamar ante la Agencia Española de Protección de Datos.</p>
     </div>

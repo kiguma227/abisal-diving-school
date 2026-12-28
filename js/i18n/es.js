@@ -193,6 +193,14 @@ window.ABISAL_I18N.es = {
     lead: "Cuéntanos qué te gustaría hacer y cuándo. Confirmamos cada reserva según el estado del mar.",
     course: "Curso",
     coursePlaceholder: "Elige un curso",
+    session: "Salida",
+    sessionPlaceholder: "Elige una salida",
+    sessionOther: "Otra fecha",
+    sessionOption: "{when}: {places}",
+    sessionHint: "Hora de Alicante. La reserva en línea se cierra a las {time} del día anterior.",
+    placesOne: "{n} libre",
+    placesMany: "{n} libres",
+    placesNone: "completa",
     date: "Fecha preferida",
     dateHint: "De {from} a {to}",
     people: "Participantes",
@@ -211,11 +219,15 @@ window.ABISAL_I18N.es = {
     privacyBefore: "He leído y acepto la",
     privacyLink: "política de privacidad",
     submit: "Enviar solicitud",
+    submitSession: "Reservar salida",
     sending: "Enviando…",
     note: "Usaremos tus datos solo para gestionar esta solicitud.",
     errors: {
       summary: "Revisa los campos marcados para continuar.",
       course: "Elige un curso.",
+      sessionRequired: "Elige una salida u otra fecha.",
+      sessionFull: "No quedan plazas suficientes para tu grupo en esta salida. Elige otra salida o menos participantes.",
+      sessionGone: "Esta salida ya no admite reservas. Elige otra.",
       dateRequired: "Elige una fecha.",
       datePast: "Elige hoy o una fecha posterior.",
       dateMonday: "Los lunes no salimos. Elige otro día.",
@@ -236,7 +248,10 @@ window.ABISAL_I18N.es = {
       title: "Solicitud recibida",
       text: "Confirmaremos tu inmersión en un plazo de {hours}, teniendo en cuenta el estado del mar.",
       again: "Hacer otra solicitud",
-      live: "Solicitud recibida. Confirmaremos tu inmersión en un plazo de {hours}, teniendo en cuenta el estado del mar."
+      live: "Solicitud recibida. Confirmaremos tu inmersión en un plazo de {hours}, teniendo en cuenta el estado del mar.",
+      sessionTitle: "Salida reservada",
+      sessionText: "Tu plaza está reservada. Te avisaremos si el estado del mar cambia los planes.",
+      sessionLive: "Salida reservada. Tu plaza está reservada. Te avisaremos si el estado del mar cambia los planes."
     }
   },
   info: {
@@ -266,7 +281,7 @@ window.ABISAL_I18N.es = {
     whereTitle: "Dónde se guardan",
     where: "Las solicitudes se guardan en Cloudflare y nos llegan por Telegram. Ambas empresas pueden tratar datos fuera de la Unión Europea.",
     longTitle: "Durante cuánto tiempo",
-    long: "Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.",
+    long: "Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. Si reservas una salida programada, los 90 días cuentan desde el día de la inmersión. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.",
     rightsTitle: "Tus derechos",
     rights: "Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. También puedes reclamar ante la Agencia Española de Protección de Datos."
   },
