@@ -34,6 +34,8 @@ const EXPERIENCE = {
 
 const LANGUAGES = { es: "испанский", en: "английский" };
 
+const NEW_STATUS = "новая";
+
 const ACTIONS = {
   taken: { label: "Взял", status: "взял" },
   callback: { label: "Перезвонить", status: "перезвонить" },
@@ -489,6 +491,68 @@ async function sendReminders(env, chatId, now) {
   }
 }
 
+function shiftDate(date, days) {
+  return new Date(Date.parse(`${date}T12:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+}
+
+function formatReport(first, last, rows) {
+  const period = new Intl.DateTimeFormat("ru-RU", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  }).formatRange(new Date(`${first}T12:00:00Z`), new Date(`${last}T12:00:00Z`));
+  const statuses = [NEW_STATUS, ...Object.values(ACTIONS).map((action) => action.status)];
+  return [
+    "<b>Отчёт по заявкам за неделю</b>",
+    period,
+    "",
+    `<b>Всего заявок:</b> ${rows.length}`,
+    ...statuses.map((status) => `<b>${status}:</b> ${rows.filter((row) => row.status === status).length}`)
+  ].join("\n");
+}
+
+async function sendReport(env, chatId, now) {
+  const { date: today, hour } = alicanteTime(now);
+  if (new Date(`${today}T12:00:00Z`).getUTCDay() !== 1 || hour < DAY_START) return;
+  if (new Date(now).getUTCMinutes() % 5 !== 0) return;
+
+  const claimed = await env.DB.prepare(
+    `INSERT INTO settings (key, value) VALUES ('last_report', ?1)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value < excluded.value`
+  )
+    .bind(today)
+    .run();
+  if (!claimed.meta.changes) return;
+
+  const release = () =>
+    env.DB.prepare("DELETE FROM settings WHERE key = 'last_report' AND value = ?1").bind(today).run();
+  const first = shiftDate(today, -7);
+  const last = shiftDate(today, -1);
+  let text;
+  try {
+    const recent = await env.DB.prepare("SELECT status, created_at FROM bookings WHERE created_at > ?1")
+      .bind(now - 9 * DAY)
+      .all();
+    text = formatReport(
+      first,
+      last,
+      recent.results.filter((row) => {
+        const { date } = alicanteTime(row.created_at);
+        return date >= first && date <= last;
+      })
+    );
+  } catch (error) {
+    await release();
+    throw error;
+  }
+
+  const sent = await telegram(env, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML" });
+  if (sent.ok) return;
+  if (sent.status) await release();
+  await logError(env, "send_report", `${sent.error} ${sent.description}`.trim());
+}
+
 async function changeStatus(env, updateId, id, status, messageId) {
   const now = Date.now();
   const fresh = "NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id = ?1)";
@@ -643,6 +707,7 @@ export default {
       await run("deliver", () => deliverPending(env, chatId));
       await run("sync", () => syncPending(env, chatId));
       await run("reminders", () => sendReminders(env, chatId, now));
+      await run("report", () => sendReport(env, chatId, now));
     }
     if (new Date(now).getUTCMinutes() % 10 === 0) {
       await run("clean_up", () => cleanUp(env, Date.now()));

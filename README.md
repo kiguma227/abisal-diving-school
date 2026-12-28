@@ -71,6 +71,10 @@ Every lead starts as `новая`. The Telegram message has three buttons, `Вз
 
 If a lead is still `новая` after 2 hours, the bot replies to its message with one reminder. Reminders go out only from 9:00 to 20:00 Madrid time, so a lead that comes due at night is reminded at 9:00. Each lead gets at most one. If Telegram clearly rejects a reminder, it is retried after 5 minutes; if the outcome is unknown, it is logged and not repeated.
 
+### Weekly report
+
+Every Monday from 9:00 Madrid time, the bot sends one report on leads received in the previous week, Monday to Sunday: the total and the number in each status at that moment. If Telegram rejects it, the Worker tries again every 5 minutes until midnight. The `last_report` row in `settings` prevents a second report on the same day.
+
 ### Limits and storage
 
 * **Duplicates:** the browser reuses one request ID when a visitor tries again, and identical details within 24 hours are stored once. If Telegram accepts a message but its reply is lost, that message can arrive twice.
