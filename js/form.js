@@ -354,8 +354,50 @@
     if (errors.session) loadSessions();
   }
 
+  function cancelUrl(token) {
+    var url = new URL("cancel.html", window.location.href);
+    url.search = "?lang=" + Abisal.i18n.lang;
+    url.hash = token;
+    return url.toString();
+  }
+
+  function setCopyLabel(key) {
+    var label = document.querySelector("#cancel-copy .btn__label");
+    label.setAttribute("data-i18n", "booking.success." + key);
+    Abisal.i18n.renderText(label);
+  }
+
+  function copyLink() {
+    var input = document.getElementById("cancel-link");
+    input.focus();
+    input.select();
+    var written = navigator.clipboard && navigator.clipboard.writeText
+      ? navigator.clipboard.writeText(input.value)
+      : Promise.reject(new Error("unavailable"));
+    written.catch(function () {
+      if (!document.execCommand("copy")) throw new Error("unavailable");
+    }).then(function () {
+      return "copied";
+    }, function () {
+      return "copyFailed";
+    }).then(function (key) {
+      setCopyLabel(key);
+      live.textContent = t("booking.success." + key);
+    });
+  }
+
+  function renderCancelLink() {
+    var note = document.getElementById("cancel-note");
+    document.getElementById("confirm-cancel").hidden = !lastBooking.startsAt;
+    document.getElementById("cancel-row").hidden = !lastBooking.cancelUrl;
+    document.getElementById("cancel-link").value = lastBooking.cancelUrl || "";
+    note.setAttribute("data-i18n", "booking.success." + (lastBooking.cancelUrl ? "cancelText" : "cancelKnown"));
+    Abisal.i18n.renderText(note);
+  }
+
   function handleResponse(response, booking) {
     if (response.result.ok === true) {
+      if (booking.startsAt && response.result.cancel) booking.cancelUrl = cancelUrl(response.result.cancel);
       showConfirmation(booking);
     } else if (response.status === 422 && response.result.fields) {
       showServerErrors(response.result.fields);
@@ -390,6 +432,7 @@
     if (!lastBooking) return;
     var list = document.getElementById("confirm-summary");
     list.textContent = "";
+    renderCancelLink();
     var group = lastBooking.startsAt ? "session" : "";
     [["confirm-title", "title"], ["confirm-text", "text"]].forEach(function (pair) {
       var el = document.getElementById(pair[0]);
@@ -476,6 +519,7 @@
   function showConfirmation(booking) {
     lastBooking = booking;
     requestBody = null;
+    setCopyLabel("copy");
     renderConfirmation();
     form.hidden = true;
     confirmBox.hidden = false;
@@ -501,6 +545,7 @@
     setFailure(null);
     setPeople(1);
     lastBooking = null;
+    document.getElementById("cancel-link").value = "";
     live.textContent = "";
     updateMode();
     loadSessions();
@@ -574,6 +619,7 @@
     submitBtn.disabled = false;
     watchSessions();
     document.getElementById("confirm-again").addEventListener("click", reset);
+    document.getElementById("cancel-copy").addEventListener("click", copyLink);
 
     document.querySelectorAll("[data-book]").forEach(function (link) {
       link.addEventListener("click", function () {

@@ -687,6 +687,14 @@
               <h3 class="confirm__title" id="confirm-title" tabindex="-1" data-i18n="booking.success.title">Solicitud recibida</h3>
               <p class="confirm__text" id="confirm-text" data-i18n="booking.success.text" data-vars="hours=h:24">Confirmaremos tu inmersión en un plazo de 24 horas, teniendo en cuenta el estado del mar.</p>
               <dl class="facts confirm__summary" id="confirm-summary"></dl>
+              <div class="confirm__cancel" id="confirm-cancel" hidden>
+                <h4 class="confirm__subtitle" data-i18n="booking.success.cancelTitle">Si necesitas cancelar</h4>
+                <p class="confirm__note" id="cancel-note" data-i18n="booking.success.cancelText">Guarda este enlace privado. Solo se muestra aquí, y cualquiera que lo tenga puede cancelar tu reserva.</p>
+                <div class="confirm__link" id="cancel-row">
+                  <input class="field__control" id="cancel-link" type="text" readonly aria-label="Enlace privado para cancelar" aria-describedby="cancel-note" data-i18n-attr="aria-label:booking.success.cancelLabel">
+                  <button class="btn btn--glass btn--on-dark" type="button" id="cancel-copy"><span class="btn__label" data-i18n="booking.success.copy">Copiar enlace</span></button>
+                </div>
+              </div>
               <button class="btn btn--glass btn--on-dark" type="button" id="confirm-again"><span class="btn__label" data-i18n="booking.success.again">Hacer otra solicitud</span></button>
             </div>
             <p class="sr-only" id="booking-live" aria-live="polite"></p>
@@ -798,7 +806,7 @@
       <h3 data-i18n="privacy.longTitle">Durante cuánto tiempo</h3>
       <p data-i18n="privacy.long">Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. Si reservas una salida programada, los 90 días cuentan desde el día de la inmersión. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.</p>
       <h3 data-i18n="privacy.rightsTitle">Tus derechos</h3>
-      <p data-i18n="privacy.rights">Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. También puedes reclamar ante la Agencia Española de Protección de Datos.</p>
+      <p data-i18n="privacy.rights">Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. Si reservas una salida, también puedes cancelarla con el enlace privado que aparece al reservar. También puedes reclamar ante la Agencia Española de Protección de Datos.</p>
     </div>
   </dialog>
 

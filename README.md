@@ -22,6 +22,7 @@ The form can only submit from the published site. Opened from `file://` or a loc
 
 ```text
 index.html
+cancel.html        page behind the private cancel link
 css/
   tokens.css       design tokens: colours, depth-zone stops, type scale, spacing, radii, easing, durations, glass parameters
   base.css         @font-face, reset, typography, layout primitives, focus styles, reveal and language crossfade
@@ -38,6 +39,7 @@ js/
   accordion.js     FAQ accordion
   form.js          booking form validation, submission, failure and confirmation states
   privacy.js       privacy policy dialog
+  cancel.js        cancel page: shows the booking and cancels it after confirmation
   main.js          start-up order and failure handling
 assets/
   images/          optimised WebP photos, og-image.jpg (1200×630), favicon.svg
@@ -83,6 +85,15 @@ The website loads the open sessions from `/sessions` on the Worker when the visi
 * **Cancelling a session:** the bot shows how many people are booked, then sends their names and phone numbers. The website does not notify them.
 
 Sessions are stored in the `sessions` table and deleted 90 days after they take place.
+
+### Private cancel link
+
+After booking a session, the visitor sees a private link to `cancel.html`. Opening it only shows the session; the booking is cancelled when they press the button, any time before the session starts.
+
+* The link holds the booking ID and a code derived from it with `HASH_KEY`, so nothing extra is stored and links cannot be guessed. Replacing `HASH_KEY` breaks the links already given out. The code sits after `#`, so browsers do not send it when loading the page.
+* The status becomes `отменена клиентом`, the places are free at once, the buttons disappear from the Telegram message, and the bot sends a separate notice. Failed notices are retried every 5 minutes. Notices are never sent twice unless Telegram's reply is lost.
+* The booking stays in D1 until its normal deletion date and has its own line in the weekly report.
+* Someone who sends the same details again within 24 hours is told that the session is already booked, but does not get the link.
 
 ### Reminders
 

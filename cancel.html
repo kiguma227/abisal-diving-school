@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es" data-title="cancel.pageTitle">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cancelar tu reserva | Abisal</title>
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#EAF6F6">
+  <script>document.documentElement.classList.add("js");if(location.protocol!=="file:"){["sora-300","manrope-400"].forEach(function(n){var l=document.createElement("link");l.rel="preload";l.as="font";l.type="font/woff2";l.crossOrigin="anonymous";l.href="assets/fonts/"+n+".woff2";document.head.appendChild(l)})}</script>
+  <link rel="icon" href="assets/images/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/sections.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="meta.skip">Saltar al contenido</a>
+
+  <svg class="svg-defs" id="svg-defs" width="0" height="0" aria-hidden="true" focusable="false"></svg>
+
+  <header class="site-header" data-ink="light">
+    <div class="capsule">
+      <a class="brand" href="index.html" aria-label="Abisal, volver al sitio web" data-i18n-attr="aria-label:cancel.home">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="12.5"/><path d="M4.2 13.6c1.9 1 3.9 1 5.8 0s3.9-1 5.8 0 3.9 1 5.8 0 3.9-1 6.2 0"/><circle class="brand__dot" cx="16" cy="21.5" r="1.7"/></svg>
+        <span class="brand__word">Abisal</span>
+      </a>
+
+      <div class="lang" role="group" aria-label="Idioma" data-i18n-attr="aria-label:header.langLabel">
+        <button class="lang__btn" type="button" data-lang="es" lang="es" aria-pressed="true" aria-label="Español">ES</button>
+        <span class="lang__sep" aria-hidden="true">·</span>
+        <button class="lang__btn" type="button" data-lang="en" lang="en" aria-pressed="false" aria-label="English">EN</button>
+        <span class="drop lang__drop" aria-hidden="true"><span class="drop__body"></span></span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="zone zone--booking cancel-page" data-ink="light" aria-labelledby="cancel-title">
+      <div class="container">
+        <div class="card card--dark confirm" id="cancel-card" data-endpoint="https://abisal-booking.diving--chool--ebsite.workers.dev/cancel">
+          <h1 class="confirm__title" id="cancel-title" tabindex="-1" data-i18n="cancel.loadingTitle">Cargando tu reserva</h1>
+          <p class="confirm__text" id="cancel-text" data-i18n="cancel.loadingText">Solo tardará un momento.</p>
+          <noscript><p class="confirm__note">Para cancelar la reserva, activa JavaScript en tu navegador. <span lang="en">To cancel the booking, turn on JavaScript in your browser.</span></p></noscript>
+          <dl class="facts confirm__summary" id="cancel-facts" hidden></dl>
+          <div class="cancel-page__actions">
+            <button class="btn btn--primary btn--lg" type="button" id="cancel-action" hidden><span class="btn__label" data-i18n="cancel.confirm">Cancelar reserva</span></button>
+            <a class="text-link" href="index.html" data-i18n="cancel.back">Volver al sitio web</a>
+          </div>
+          <p class="sr-only" id="cancel-live" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/i18n/es.js" defer></script>
+  <script src="js/i18n/en.js" defer></script>
+  <script src="js/i18n.js" defer></script>
+  <script src="js/glass.js" defer></script>
+  <script src="js/cancel.js" defer></script>
+</body>
+</html>

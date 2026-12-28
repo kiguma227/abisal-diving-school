@@ -251,8 +251,39 @@ window.ABISAL_I18N.es = {
       live: "Solicitud recibida. Confirmaremos tu inmersión en un plazo de {hours}, teniendo en cuenta el estado del mar.",
       sessionTitle: "Salida reservada",
       sessionText: "Tu plaza está reservada. Te avisaremos si el estado del mar cambia los planes.",
-      sessionLive: "Salida reservada. Tu plaza está reservada. Te avisaremos si el estado del mar cambia los planes."
+      sessionLive: "Salida reservada. Tu plaza está reservada. Te avisaremos si el estado del mar cambia los planes.",
+      cancelTitle: "Si necesitas cancelar",
+      cancelText: "Guarda este enlace privado. Solo se muestra aquí, y cualquiera que lo tenga puede cancelar tu reserva.",
+      cancelKnown: "Ya habías reservado esta salida. Para cancelar, usa el enlace privado que recibiste la primera vez.",
+      cancelLabel: "Enlace privado para cancelar",
+      copy: "Copiar enlace",
+      copied: "Enlace copiado",
+      copyFailed: "Selecciona el enlace y cópialo"
     }
+  },
+  cancel: {
+    pageTitle: "Cancelar tu reserva | Abisal",
+    home: "Abisal, volver al sitio web",
+    loadingTitle: "Cargando tu reserva",
+    loadingText: "Solo tardará un momento.",
+    activeTitle: "¿Cancelar tu reserva?",
+    activeText: "Tus plazas quedarán libres para que otras personas puedan reservarlas. Este paso no se puede deshacer.",
+    doneTitle: "Reserva cancelada",
+    doneText: "Tus plazas han quedado libres. No tienes que hacer nada más.",
+    cancelledTitle: "Esta reserva ya está cancelada",
+    cancelledText: "Tus plazas han quedado libres. No tienes que hacer nada más.",
+    closedTitle: "Esta reserva no se puede cancelar aquí",
+    closedText: "La salida ya ha empezado o la escuela la ha cancelado.",
+    goneTitle: "No encontramos esta reserva",
+    goneText: "Comprueba que has abierto el enlace completo. Si es así, la reserva ya se ha borrado.",
+    failedTitle: "No hemos podido conectar con el sistema de reservas",
+    failedText: "Comprueba la conexión y vuelve a intentarlo. Si acababas de pulsar cancelar, puedes repetirlo sin problema.",
+    session: "Salida",
+    people: "Participantes",
+    confirm: "Cancelar reserva",
+    sending: "Cancelando…",
+    retry: "Volver a intentarlo",
+    back: "Volver al sitio web"
   },
   info: {
     label: "Información de contacto",
@@ -283,7 +314,7 @@ window.ABISAL_I18N.es = {
     longTitle: "Durante cuánto tiempo",
     long: "Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. Si reservas una salida programada, los 90 días cuentan desde el día de la inmersión. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.",
     rightsTitle: "Tus derechos",
-    rights: "Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. También puedes reclamar ante la Agencia Española de Protección de Datos."
+    rights: "Puedes pedirnos ver, corregir o borrar tus datos, u oponerte a su uso, a través de los datos de contacto de esta página. Si reservas una salida, también puedes cancelarla con el enlace privado que aparece al reservar. También puedes reclamar ante la Agencia Española de Protección de Datos."
   },
   footer: {
     tagline: "Escuela de buceo en Alicante. Grupos pequeños, a tu ritmo.",

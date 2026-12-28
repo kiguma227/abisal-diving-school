@@ -314,7 +314,7 @@
       });
     });
     document.querySelectorAll("[data-fmt]").forEach(renderFormatted);
-    document.title = t("meta.title");
+    document.title = t(root.getAttribute("data-title") || "meta.title");
     root.setAttribute("lang", current);
   }
 

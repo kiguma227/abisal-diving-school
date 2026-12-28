@@ -251,8 +251,39 @@ window.ABISAL_I18N.en = {
       live: "Request received. We'll confirm your dive within {hours}, taking sea conditions into account.",
       sessionTitle: "Session booked",
       sessionText: "Your place is reserved. We'll contact you if sea conditions change the plan.",
-      sessionLive: "Session booked. Your place is reserved. We'll contact you if sea conditions change the plan."
+      sessionLive: "Session booked. Your place is reserved. We'll contact you if sea conditions change the plan.",
+      cancelTitle: "If you need to cancel",
+      cancelText: "Keep this private link. It's only shown here, and anyone who has it can cancel your booking.",
+      cancelKnown: "You had already booked this session. To cancel, use the private link you received the first time.",
+      cancelLabel: "Private cancel link",
+      copy: "Copy link",
+      copied: "Link copied",
+      copyFailed: "Select the link and copy it"
     }
+  },
+  cancel: {
+    pageTitle: "Cancel your booking | Abisal",
+    home: "Abisal, back to the website",
+    loadingTitle: "Loading your booking",
+    loadingText: "This will only take a moment.",
+    activeTitle: "Cancel your booking?",
+    activeText: "Your places will be released so that other people can book them. This can't be undone.",
+    doneTitle: "Booking cancelled",
+    doneText: "Your places have been released. You don't need to do anything else.",
+    cancelledTitle: "This booking is already cancelled",
+    cancelledText: "Your places have been released. You don't need to do anything else.",
+    closedTitle: "This booking can't be cancelled here",
+    closedText: "The session has already started or the school has cancelled it.",
+    goneTitle: "We can't find this booking",
+    goneText: "Check that you opened the whole link. If you did, the booking has already been deleted.",
+    failedTitle: "We couldn't reach the booking system",
+    failedText: "Check your connection and try again. If you had just pressed cancel, trying again is safe.",
+    session: "Dive session",
+    people: "Participants",
+    confirm: "Cancel booking",
+    sending: "Cancelling…",
+    retry: "Try again",
+    back: "Back to the website"
   },
   info: {
     label: "Contact information",
@@ -283,7 +314,7 @@ window.ABISAL_I18N.en = {
     longTitle: "For how long",
     long: "We delete requests from our database within 90 days. If you book a scheduled session, the 90 days start on the day of the dive. The Telegram message stays in a private chat until we delete it.",
     rightsTitle: "Your rights",
-    rights: "You can ask to see, correct or delete your details, or object to their use, through the contact details on this page. You can also complain to the Spanish Data Protection Agency."
+    rights: "You can ask to see, correct or delete your details, or object to their use, through the contact details on this page. If you book a session, you can also cancel it yourself with the private link shown after booking. You can also complain to the Spanish Data Protection Agency."
   },
   footer: {
     tagline: "Diving school in Alicante. Small groups, at your own pace.",

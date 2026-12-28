@@ -1146,6 +1146,61 @@ html.hero-ready .hero__actions {
   margin-block: 4px 8px;
 }
 
+.confirm__cancel {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 460px;
+  margin-bottom: 8px;
+}
+
+.confirm__subtitle {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  letter-spacing: var(--ls-tight);
+}
+
+.confirm__note {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.confirm__link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.confirm__link .field__control {
+  flex: 1 1 200px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.cancel-page {
+  display: grid;
+  align-content: center;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding-block: calc(var(--header-h) + 48px) 64px;
+}
+
+.cancel-page .card {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  padding: clamp(24px, 5vw, 40px);
+}
+
+.cancel-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+
 .booking__info {
   display: grid;
   gap: 32px;

@@ -43,6 +43,7 @@ const EXPERIENCE = {
 const LANGUAGES = { es: "испанский", en: "английский" };
 
 const NEW_STATUS = "новая";
+const CANCELLED = "отменена клиентом";
 
 const ACTIONS = {
   taken: { label: "Взял", status: "взял" },
@@ -199,7 +200,9 @@ function closingTime(startsAt) {
   return alicanteMoment(shiftDate(alicanteTime(startsAt).date, -1), BOOKING_CLOSES);
 }
 
-const TAKEN = "(SELECT COALESCE(SUM(people), 0) FROM bookings WHERE session_id = sessions.id)";
+const TAKEN =
+  "(SELECT COALESCE(SUM(people), 0) FROM bookings WHERE session_id = sessions.id AND status <> '" +
+  `${CANCELLED}')`;
 
 async function openSessions(env, now) {
   const { results } = await env.DB.prepare(
@@ -246,7 +249,7 @@ async function save(env, booking, ip, now) {
        (id, fingerprint, ip_hash, course, dive_date, people, experience, name, phone, comment, lang, created_at, next_attempt_at,
         session_id, dive_time)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?16, ?17
-     WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE fingerprint = ?2 AND created_at > ?13)
+     WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE fingerprint = ?2 AND created_at > ?13 AND status <> '${CANCELLED}')
        AND (SELECT COUNT(*) FROM bookings WHERE ip_hash = ?3 AND created_at > ?14) < ?15
        AND (?16 IS NULL OR EXISTS (
          SELECT 1 FROM sessions WHERE id = ?16 AND cancelled_at IS NULL AND places - ${TAKEN} >= ?6
@@ -277,12 +280,15 @@ async function save(env, booking, ip, now) {
   if (inserted.meta.changes > 0) return "saved";
 
   const existing = await env.DB.prepare(
-    "SELECT id, fingerprint FROM bookings WHERE id = ?1 OR (fingerprint = ?2 AND created_at > ?3)"
+    `SELECT id, fingerprint FROM bookings
+      WHERE id = ?1 OR (fingerprint = ?2 AND created_at > ?3 AND status <> '${CANCELLED}')`
   )
     .bind(booking.id, fingerprint, now - DUPLICATE_WINDOW)
     .all();
 
-  if (existing.results.some((row) => row.fingerprint === fingerprint)) return "duplicate";
+  const same = existing.results.filter((row) => row.fingerprint === fingerprint);
+  if (same.some((row) => row.id === booking.id)) return "repeated";
+  if (same.length) return "duplicate";
   if (existing.results.length) return "conflict";
   if (booking.session === null) return "limited";
 
@@ -348,12 +354,15 @@ function messageBody(row, chatId) {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
     reply_markup: {
-      inline_keyboard: [
-        Object.entries(ACTIONS).map(([code, action]) => ({
-          text: action.label,
-          callback_data: `s:${code}:${row.id}`
-        }))
-      ]
+      inline_keyboard:
+        row.status === CANCELLED
+          ? []
+          : [
+              Object.entries(ACTIONS).map(([code, action]) => ({
+                text: action.label,
+                callback_data: `s:${code}:${row.id}`
+              }))
+            ]
     }
   };
 }
@@ -581,7 +590,7 @@ function formatReport(first, last, rows) {
     month: "long",
     year: "numeric"
   }).formatRange(new Date(`${first}T12:00:00Z`), new Date(`${last}T12:00:00Z`));
-  const statuses = [NEW_STATUS, ...Object.values(ACTIONS).map((action) => action.status)];
+  const statuses = [NEW_STATUS, ...Object.values(ACTIONS).map((action) => action.status), CANCELLED];
   return [
     "<b>Отчёт по заявкам за неделю</b>",
     period,
@@ -686,7 +695,7 @@ async function changeStatus(env, updateId, id, status, messageId) {
   const fresh = "NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id = ?1)";
   const [changed] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE bookings SET status = ?3, status_changed_at = ?4 WHERE id = ?2 AND status <> ?3 AND ${fresh}`
+      `UPDATE bookings SET status = ?3, status_changed_at = ?4 WHERE id = ?2 AND status <> ?3 AND status <> '${CANCELLED}' AND ${fresh}`
     ).bind(updateId, id, status, now),
     env.DB.prepare(
       `UPDATE bookings
@@ -791,7 +800,7 @@ async function sendCancelledPeople(env, chatId, id) {
   const { results } = await env.DB.prepare(
     `SELECT bookings.name, bookings.phone, bookings.people, sessions.starts_at
        FROM bookings JOIN sessions ON sessions.id = bookings.session_id
-      WHERE sessions.id = ?1 ORDER BY bookings.created_at`
+      WHERE sessions.id = ?1 AND bookings.status <> '${CANCELLED}' ORDER BY bookings.created_at`
   )
     .bind(id)
     .all();
@@ -935,15 +944,12 @@ async function cleanUp(env, now) {
   ]);
 }
 
-async function handleBooking(request, env, ctx, origin) {
-  if (!/^application\/json\b/i.test(request.headers.get("Content-Type") || "")) {
-    return reply(415, { ok: false, code: "unsupported" }, origin);
-  }
-  if (Number(request.headers.get("Content-Length")) > MAX_BODY_BYTES) {
-    return reply(413, { ok: false, code: "too_large" }, origin);
-  }
+async function readInput(request, origin) {
+  const refuseWith = (status, code) => ({ refusal: reply(status, { ok: false, code }, origin) });
+  if (!/^application\/json\b/i.test(request.headers.get("Content-Type") || "")) return refuseWith(415, "unsupported");
+  if (Number(request.headers.get("Content-Length")) > MAX_BODY_BYTES) return refuseWith(413, "too_large");
   const body = await request.arrayBuffer();
-  if (body.byteLength > MAX_BODY_BYTES) return reply(413, { ok: false, code: "too_large" }, origin);
+  if (body.byteLength > MAX_BODY_BYTES) return refuseWith(413, "too_large");
 
   let input = null;
   try {
@@ -951,9 +957,117 @@ async function handleBooking(request, env, ctx, origin) {
   } catch {
     input = null;
   }
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return reply(400, { ok: false, code: "malformed" }, origin);
+  if (!input || typeof input !== "object" || Array.isArray(input)) return refuseWith(400, "malformed");
+  return { input };
+}
+
+async function cancelToken(env, id) {
+  return id.replace(/-/g, "") + (await keyedHash(env, `cancel:${id}`)).slice(0, 32);
+}
+
+async function readCancelToken(env, token) {
+  const match = /^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})[0-9a-f]{32}$/.exec(
+    typeof token === "string" ? token : ""
+  );
+  if (!match) return null;
+  const id = match.slice(1).join("-");
+  const expected = await cancelToken(env, id);
+  return (await keyedHash(env, token)) === (await keyedHash(env, expected)) ? id : null;
+}
+
+function formatCancelNotice(row) {
+  const line = (label, value) => `<b>${label}:</b> ${escapeHtml(value)}`;
+  return [
+    "<b>Клиент отменил запись</b>",
+    line("Погружение", formatSession(alicanteMoment(row.dive_date, row.dive_time))),
+    line("Имя", row.name),
+    line("Телефон", row.phone),
+    line("Освободилось мест", row.people),
+    line("Номер", row.id.slice(0, 8))
+  ].join("\n");
+}
+
+async function sendCancelNotice(env, id, chatId) {
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    "UPDATE bookings SET notice_at = ?2 WHERE id = ?1 AND notice_at IS NOT NULL AND notice_at <= ?3 RETURNING *"
+  )
+    .bind(id, now + SYNC_RETRY, now)
+    .first();
+  if (!row) return;
+  const sent = await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: formatCancelNotice(row),
+    parse_mode: "HTML",
+    ...(row.message_id && {
+      reply_parameters: { message_id: row.message_id, allow_sending_without_reply: true }
+    })
+  });
+  if (sent.ok) {
+    await env.DB.prepare("UPDATE bookings SET notice_at = NULL WHERE id = ?1").bind(id).run();
+    return;
   }
+  if (sent.retryAfter * 1000 > SYNC_RETRY) {
+    await env.DB.prepare("UPDATE bookings SET notice_at = ?2 WHERE id = ?1")
+      .bind(id, now + sent.retryAfter * 1000)
+      .run();
+  }
+  await logError(env, "cancel_notice", `${sent.error} ${sent.description}`.trim(), id);
+}
+
+async function sendCancelNotices(env, chatId) {
+  const due = await env.DB.prepare(
+    "SELECT id FROM bookings WHERE notice_at IS NOT NULL AND notice_at <= ?1 ORDER BY notice_at LIMIT ?2"
+  )
+    .bind(Date.now(), BATCH_SIZE)
+    .all();
+  for (const { id } of due.results) await sendCancelNotice(env, id, chatId);
+}
+
+async function announceCancellation(env, id) {
+  const chatId = await readSetting(env, "chat_id");
+  if (!chatId) return;
+  await syncMessage(env, id, chatId);
+  await sendCancelNotice(env, id, chatId);
+}
+
+async function handleCancel(request, env, ctx, origin) {
+  const { input, refusal } = await readInput(request, origin);
+  if (refusal) return refusal;
+  const id = await readCancelToken(env, input.token);
+  if (!id) return reply(200, { ok: true, state: "gone" }, origin);
+
+  const now = Date.now();
+  if (input.confirm === true) {
+    const cancelled = await env.DB.prepare(
+      `UPDATE bookings SET status = '${CANCELLED}', status_changed_at = ?2, notice_at = ?2
+        WHERE id = ?1 AND status <> '${CANCELLED}'
+          AND session_id IN (SELECT id FROM sessions WHERE cancelled_at IS NULL AND starts_at > ?2)`
+    )
+      .bind(id, now)
+      .run();
+    if (cancelled.meta.changes) {
+      ctx.waitUntil(
+        announceCancellation(env, id).catch((error) => logError(env, "announce_cancel", describe(error), id))
+      );
+    }
+  }
+
+  const row = await env.DB.prepare(
+    `SELECT bookings.status, bookings.people, sessions.starts_at,
+            sessions.cancelled_at IS NULL AND sessions.starts_at > ?2 AS open
+       FROM bookings JOIN sessions ON sessions.id = bookings.session_id WHERE bookings.id = ?1`
+  )
+    .bind(id, now)
+    .first();
+  if (!row) return reply(200, { ok: true, state: "gone" }, origin);
+  const state = row.status === CANCELLED ? "cancelled" : row.open ? "active" : "closed";
+  return reply(200, { ok: true, state, startsAt: row.starts_at, people: row.people }, origin);
+}
+
+async function handleBooking(request, env, ctx, origin) {
+  const { input, refusal } = await readInput(request, origin);
+  if (refusal) return refusal;
   if (input.contact_ref) return reply(400, { ok: false, code: "rejected" }, origin);
 
   const now = Date.now();
@@ -975,14 +1089,16 @@ async function handleBooking(request, env, ctx, origin) {
       deliverNew(env, booking.id).catch((error) => logError(env, "deliver", describe(error), booking.id))
     );
   }
-  return reply(outcome === "saved" ? 201 : 200, { ok: true, duplicate: outcome === "duplicate" }, origin);
+  const result = { ok: true, duplicate: outcome !== "saved" };
+  if (booking.session !== null && outcome !== "duplicate") result.cancel = await cancelToken(env, booking.id);
+  return reply(outcome === "saved" ? 201 : 200, result, origin);
 }
 
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/telegram") return handleTelegram(request, env);
-    if (pathname !== "/booking" && pathname !== "/sessions") return reply(404, { ok: false, code: "not_found" });
+    if (!["/booking", "/sessions", "/cancel"].includes(pathname)) return reply(404, { ok: false, code: "not_found" });
 
     const origin = request.headers.get("Origin");
     if (!origin || !allowedOrigins(env).includes(origin)) return reply(403, { ok: false, code: "forbidden" });
@@ -999,9 +1115,10 @@ export default {
     if (request.method !== "POST") return reply(405, { ok: false, code: "method" }, origin);
 
     try {
-      return await handleBooking(request, env, ctx, origin);
+      const handle = pathname === "/cancel" ? handleCancel : handleBooking;
+      return await handle(request, env, ctx, origin);
     } catch (error) {
-      await logError(env, "booking", describe(error));
+      await logError(env, pathname.slice(1), describe(error));
       return reply(500, { ok: false, code: "server" }, origin);
     }
   },
@@ -1024,6 +1141,7 @@ export default {
     if (chatId) {
       await run("deliver", () => deliverPending(env, chatId));
       await run("sync", () => syncPending(env, chatId));
+      await run("cancel_notices", () => sendCancelNotices(env, chatId));
       await run("removals", () => removeMessages(env, chatId));
       await run("reminders", () => sendReminders(env, chatId, now));
       await run("report", () => sendReport(env, chatId, now));
