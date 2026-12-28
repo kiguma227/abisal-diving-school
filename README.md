@@ -61,7 +61,7 @@ The form posts JSON to a Cloudflare Worker, which runs entirely on Cloudflare's 
 
 ### Lead statuses
 
-Every lead starts as `новая`. The Telegram message has three buttons: `Взял`, `Перезвонить` and `Отказ`. `Взял` and `Перезвонить` set the status in D1 and in the message itself. `Отказ` deletes the lead from D1 straight away, along with its message and reminder in the chat. This cannot be undone.
+Every lead starts as `новая`. The Telegram message has three buttons: `Взял`, `Перезвонить` and `Отказ`. `Взял` and `Перезвонить` set the status in D1 and in the message itself. `Отказ` first asks for confirmation. `Да, удалить` deletes the lead from D1, along with its message and reminder in the chat, and cannot be undone. `Назад` brings the three buttons back and changes nothing.
 
 * Telegram sends presses to `/telegram` on the Worker. The Worker checks Telegram's secret token header and accepts presses only from the connected chat. It registers this webhook itself, on the first scheduled run after the address, bot token or secret changes.
 * Each Telegram update ID is stored for two days, so a press that Telegram delivers twice is applied once. Pressing the same button again changes nothing.

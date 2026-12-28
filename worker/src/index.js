@@ -690,6 +690,36 @@ async function refuse(env, id, messageId) {
   return results[3].meta.changes ? "Отказ: заявка удалена" : "Заявка уже удалена";
 }
 
+async function handleRefusal(env, chatId, query, step, id) {
+  const messageId = query.message.message_id;
+  const row = await env.DB.prepare("SELECT * FROM bookings WHERE id = ?1").bind(id).first();
+  if (step === "delete" || !row) {
+    const text = await refuse(env, id, messageId);
+    await send(env, "answer_press", "answerCallbackQuery", { callback_query_id: query.id, text });
+    await removeMessages(env, chatId);
+    return;
+  }
+
+  const body = messageBody(row, chatId);
+  let text = "Заявка не удалена";
+  if (row.status === CANCELLED) {
+    text = `Статус уже: ${row.status}`;
+  } else if (step === "refused") {
+    text = "Подтвердите удаление";
+    body.text += "\n\n<b>Удалить эту заявку? Вернуть её будет нельзя.</b>";
+    body.reply_markup = {
+      inline_keyboard: [
+        [
+          { text: "Да, удалить", callback_data: `s:delete:${id}` },
+          { text: "Назад", callback_data: `s:keep:${id}` }
+        ]
+      ]
+    };
+  }
+  await send(env, "answer_press", "answerCallbackQuery", { callback_query_id: query.id, text });
+  await send(env, "refusal_question", "editMessageText", { ...body, message_id: messageId });
+}
+
 async function changeStatus(env, updateId, id, status, messageId) {
   const now = Date.now();
   const fresh = "NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id = ?1)";
@@ -985,17 +1015,14 @@ async function handlePress(env, updateId, query) {
   if (session) return handleSessionPress(env, chatId, query, session[1], Number(session[2]));
 
   const match = /^s:([a-z]+):([0-9a-f-]{36})$/.exec(query.data || "");
-  if (!match || !Object.hasOwn(ACTIONS, match[1])) return;
+  if (!match) return;
   const id = match[2];
-  const messageId = query.message.message_id;
-  const refused = match[1] === "refused";
+  if (["refused", "delete", "keep"].includes(match[1])) return handleRefusal(env, chatId, query, match[1], id);
+  if (!Object.hasOwn(ACTIONS, match[1])) return;
 
-  const text = refused
-    ? await refuse(env, id, messageId)
-    : await changeStatus(env, updateId, id, ACTIONS[match[1]].status, messageId);
+  const text = await changeStatus(env, updateId, id, ACTIONS[match[1]].status, query.message.message_id);
   await send(env, "answer_press", "answerCallbackQuery", { callback_query_id: query.id, text });
-  if (refused) await removeMessages(env, chatId);
-  else await syncMessage(env, id, chatId);
+  await syncMessage(env, id, chatId);
 }
 
 async function ensureCommands(env, chatId) {
