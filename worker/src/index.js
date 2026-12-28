@@ -22,7 +22,7 @@ const SESSIONS_SHOWN = 30;
 const SESSIONS_AHEAD = 366 * DAY;
 const SESSIONS_ONLINE = 40;
 const BOOKING_CLOSES = "18:00";
-const PEOPLE_PER_MESSAGE = 30;
+const PEOPLE_PER_MESSAGE = 15;
 const COMMANDS_VERSION = 1;
 const ADD_EXAMPLE = "/add 15.01.2027 09:30 8";
 const TELEGRAM_TIMEOUT = 10000;
@@ -746,7 +746,7 @@ async function sessionList(env, now) {
     text: ["Ближайшие погружения:", ...lines].join("\n\n"),
     reply_markup: {
       inline_keyboard: shown.map((row) => [
-        { text: `Отменить: ${formatMoment(row.starts_at)}`, callback_data: `c:ask:${row.id}` }
+        { text: `${formatMoment(row.starts_at)}: отменить всё`, callback_data: `c:ask:${row.id}` }
       ])
     }
   };
@@ -796,25 +796,141 @@ async function handleMessage(env, updateId, message) {
   await send(env, "answer_command", "sendMessage", { chat_id: chatId, ...answer });
 }
 
-async function sendCancelledPeople(env, chatId, id) {
+function whatsappNumber(phone) {
+  const digits = phone.replace(/\D/g, "");
+  if (phone.trim().startsWith("+")) return digits;
+  if (digits.startsWith("00")) return digits.slice(2);
+  if (/^[6-9]\d{8}$/.test(digits)) return `34${digits}`;
+  return digits.length > 9 && !digits.startsWith("0") ? digits : null;
+}
+
+const WHATSAPP_TEXTS = {
+  es: {
+    locale: "es-ES",
+    reminder: (row, date, time) =>
+      `Hola, ${row.name}: te escribimos de Abisal, la escuela de buceo de Alicante. Te recordamos tu inmersión del ${date}, a las ${time}, para ${row.people} ${row.people === 1 ? "persona" : "personas"}. Si no puedes venir, avísanos, por favor.`,
+    cancelled: (row, date, time) =>
+      `Hola, ${row.name}: te escribimos de Abisal, la escuela de buceo de Alicante. Lo sentimos, pero hemos tenido que cancelar la inmersión del ${date}, a las ${time}. Si quieres, buscamos otra fecha para ti.`
+  },
+  en: {
+    locale: "en-GB",
+    reminder: (row, date, time) =>
+      `Hello ${row.name}, this is Abisal, the diving school in Alicante. This is a reminder of your dive on ${date} at ${time}, for ${row.people} ${row.people === 1 ? "person" : "people"}. If you can't come, please let us know.`,
+    cancelled: (row, date, time) =>
+      `Hello ${row.name}, this is Abisal, the diving school in Alicante. We're sorry, but we've had to cancel the dive on ${date} at ${time}. If you'd like, we can find another date for you.`
+  }
+};
+
+function whatsappLink(row, kind) {
+  const number = whatsappNumber(row.phone);
+  if (!number) return null;
+  const texts = WHATSAPP_TEXTS[row.lang] || WHATSAPP_TEXTS.es;
+  const date = new Intl.DateTimeFormat(texts.locale, {
+    timeZone: "UTC",
+    weekday: "long",
+    day: "numeric",
+    month: "long"
+  }).format(new Date(`${row.dive_date}T12:00:00Z`));
+  const text = texts[kind](row, date, row.dive_time).toWellFormed();
+  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+}
+
+function peopleMessage(chatId, heading, rows, kind) {
+  const linked = rows.map((row) => ({ row, url: whatsappLink(row, kind) }));
+  return {
+    chat_id: chatId,
+    text: [
+      ...heading,
+      ...linked.map(({ row, url }) =>
+        [
+          `${row.name}, ${row.phone}, человек: ${row.people}`,
+          `${COURSES[row.course] || row.course}. ${EXPERIENCE[row.experience] || row.experience}. Статус: ${row.status}`,
+          ...(url ? [] : ["Номер без кода страны, кнопки WhatsApp нет"])
+        ].join("\n")
+      )
+    ].join("\n\n"),
+    link_preview_options: { is_disabled: true },
+    reply_markup: {
+      inline_keyboard: linked.filter(({ url }) => url).map(({ row, url }) => [{ text: `WhatsApp: ${row.name}`, url }])
+    }
+  };
+}
+
+async function bookedPeople(env, id, after) {
   const { results } = await env.DB.prepare(
-    `SELECT bookings.name, bookings.phone, bookings.people, sessions.starts_at
-       FROM bookings JOIN sessions ON sessions.id = bookings.session_id
-      WHERE sessions.id = ?1 AND bookings.status <> '${CANCELLED}' ORDER BY bookings.created_at`
+    `SELECT rowid AS position, name, phone, people, course, experience, status, lang, dive_date, dive_time
+       FROM bookings WHERE session_id = ?1 AND status <> '${CANCELLED}' AND rowid > ?2 ORDER BY rowid LIMIT ?3`
   )
-    .bind(id)
+    .bind(id, after, PEOPLE_PER_MESSAGE + 1)
     .all();
-  for (let start = 0; start < results.length; start += PEOPLE_PER_MESSAGE) {
-    await send(env, "cancelled_people", "sendMessage", {
-      chat_id: chatId,
-      text: [
-        `Погружение отменено: ${formatSession(results[0].starts_at)}`,
-        "Сообщите этим людям, сайт их не уведомляет:",
-        "",
-        ...results.slice(start, start + PEOPLE_PER_MESSAGE).map((row) => `${row.name}, ${row.phone}, человек: ${row.people}`)
-      ].join("\n"),
-      link_preview_options: { is_disabled: true }
-    });
+  return { rows: results.slice(0, PEOPLE_PER_MESSAGE), more: results.length > PEOPLE_PER_MESSAGE };
+}
+
+async function sendCancelledPeople(env, chatId, id, startsAt) {
+  let after = 0;
+  let more = true;
+  while (more) {
+    const page = await bookedPeople(env, id, after);
+    if (!page.rows.length) return;
+    const heading = [
+      `Погружение отменено: ${formatSession(startsAt)}`,
+      "Сообщите этим людям, сайт их не уведомляет. Кнопка откроет WhatsApp с готовым сообщением."
+    ];
+    await send(env, "cancelled_people", "sendMessage", peopleMessage(chatId, heading, page.rows, "cancelled"));
+    after = page.rows.at(-1).position;
+    more = page.more;
+  }
+}
+
+async function sendSessionList(env, chatId, session, now) {
+  const claimed = await env.DB.prepare(
+    `UPDATE sessions SET list_next_at = ?2
+      WHERE id = ?1 AND list_sent_at IS NULL AND list_next_at <= ?3 AND cancelled_at IS NULL
+      RETURNING list_after, places, places - ${TAKEN} AS free`
+  )
+    .bind(session.id, now + SYNC_RETRY, now)
+    .first();
+  if (!claimed) return;
+
+  let after = claimed.list_after;
+  let more = true;
+  while (more) {
+    const page = await bookedPeople(env, session.id, after);
+    const heading = [
+      `Список на погружение: ${formatSession(session.starts_at)}`,
+      after ? "Продолжение списка" : `Записано человек: ${claimed.places - claimed.free} из ${claimed.places}`
+    ];
+    if (page.rows.length) heading.push("Кнопка откроет WhatsApp с готовым напоминанием.");
+    if (page.rows.length || !after) {
+      const sent = await telegram(env, "sendMessage", peopleMessage(chatId, heading, page.rows, "reminder"));
+      if (!sent.ok) {
+        await env.DB.prepare("UPDATE sessions SET list_next_at = ?2 WHERE id = ?1")
+          .bind(session.id, now + Math.max(SYNC_RETRY, sent.retryAfter * 1000))
+          .run();
+        await logError(env, "session_list_send", `${sent.error} ${sent.description}`.trim());
+        return;
+      }
+    }
+    if (page.rows.length) {
+      after = page.rows.at(-1).position;
+      await env.DB.prepare("UPDATE sessions SET list_after = ?2 WHERE id = ?1").bind(session.id, after).run();
+    }
+    more = page.more;
+  }
+  await env.DB.prepare("UPDATE sessions SET list_sent_at = ?2 WHERE id = ?1").bind(session.id, now).run();
+}
+
+async function sendSessionLists(env, chatId, now) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, starts_at, created_at FROM sessions
+      WHERE cancelled_at IS NULL AND list_sent_at IS NULL AND list_next_at <= ?1 AND starts_at > ?1 AND starts_at < ?2
+      ORDER BY starts_at LIMIT ?3`
+  )
+    .bind(now, now + 2 * DAY, BATCH_SIZE)
+    .all();
+  for (const session of results) {
+    const closes = closingTime(session.starts_at);
+    if (closes <= now && session.created_at < closes) await sendSessionList(env, chatId, session, now);
   }
 }
 
@@ -822,15 +938,14 @@ async function handleSessionPress(env, chatId, query, action, id) {
   const now = Date.now();
   let toast = "";
   let view = null;
-  let notify = false;
+  let cancelled = null;
   if (action === "yes") {
-    const cancelled = await env.DB.prepare(
-      "UPDATE sessions SET cancelled_at = ?2 WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2"
+    cancelled = await env.DB.prepare(
+      "UPDATE sessions SET cancelled_at = ?2 WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2 RETURNING starts_at"
     )
       .bind(id, now)
-      .run();
-    notify = cancelled.meta.changes > 0;
-    toast = notify ? "Погружение отменено" : "Погружение уже отменено или прошло";
+      .first();
+    toast = cancelled ? "Погружение отменено" : "Погружение уже отменено или прошло";
   } else if (action === "ask") {
     const row = await env.DB.prepare(
       `SELECT starts_at, ${TAKEN} AS taken FROM sessions WHERE id = ?1 AND cancelled_at IS NULL AND starts_at > ?2`
@@ -839,11 +954,11 @@ async function handleSessionPress(env, chatId, query, action, id) {
       .first();
     if (row) {
       view = {
-        text: `Отменить погружение: ${formatSession(row.starts_at)}?\nЗаписано человек: ${row.taken}`,
+        text: `Отменить всё погружение: ${formatSession(row.starts_at)}?\nЗаписано человек: ${row.taken}\n\nЧтобы убрать только одного человека, нажмите «Отказ» под его записью.`,
         reply_markup: {
           inline_keyboard: [
             [
-              { text: "Да, отменить", callback_data: `c:yes:${id}` },
+              { text: "Да, отменить всё", callback_data: `c:yes:${id}` },
               { text: "Нет", callback_data: `c:no:${id}` }
             ]
           ]
@@ -859,7 +974,7 @@ async function handleSessionPress(env, chatId, query, action, id) {
     message_id: query.message.message_id,
     ...(view || (await sessionList(env, now)))
   });
-  if (notify) await sendCancelledPeople(env, chatId, id);
+  if (cancelled) await sendCancelledPeople(env, chatId, id, cancelled.starts_at);
 }
 
 async function handlePress(env, updateId, query) {
@@ -1144,6 +1259,7 @@ export default {
       await run("cancel_notices", () => sendCancelNotices(env, chatId));
       await run("removals", () => removeMessages(env, chatId));
       await run("reminders", () => sendReminders(env, chatId, now));
+      await run("session_lists", () => sendSessionLists(env, chatId, now));
       await run("report", () => sendReport(env, chatId, now));
     }
     if (chatId && new Date(now).getUTCMinutes() % 5 === 0) await run("commands", () => ensureCommands(env, chatId));

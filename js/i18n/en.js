@@ -310,7 +310,7 @@ window.ABISAL_I18N.en = {
     whyTitle: "What we use them for",
     why: "Only to answer your request and arrange your dive, as you asked. We don't use them for advertising or sell them.",
     whereTitle: "Where they are kept",
-    where: "Requests are stored with Cloudflare and reach us through Telegram. Both companies may process data outside the European Union.",
+    where: "Requests are stored with Cloudflare and reach us through Telegram. We may also message you on WhatsApp about your dive. These companies may process data outside the European Union.",
     longTitle: "For how long",
     long: "We delete requests from our database within 90 days. If you book a scheduled session, the 90 days start on the day of the dive. The Telegram message stays in a private chat until we delete it.",
     rightsTitle: "Your rights",

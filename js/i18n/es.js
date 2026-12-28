@@ -310,7 +310,7 @@ window.ABISAL_I18N.es = {
     whyTitle: "Para qué los usamos",
     why: "Solo para responder a tu solicitud y organizar tu inmersión, a petición tuya. No los usamos para publicidad ni los vendemos.",
     whereTitle: "Dónde se guardan",
-    where: "Las solicitudes se guardan en Cloudflare y nos llegan por Telegram. Ambas empresas pueden tratar datos fuera de la Unión Europea.",
+    where: "Las solicitudes se guardan en Cloudflare y nos llegan por Telegram. También podemos escribirte por WhatsApp sobre tu inmersión. Estas empresas pueden tratar datos fuera de la Unión Europea.",
     longTitle: "Durante cuánto tiempo",
     long: "Borramos las solicitudes de nuestra base de datos en un plazo de 90 días. Si reservas una salida programada, los 90 días cuentan desde el día de la inmersión. El mensaje de Telegram permanece en un chat privado hasta que lo borramos.",
     rightsTitle: "Tus derechos",

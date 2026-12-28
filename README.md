@@ -82,7 +82,9 @@ The website loads the open sessions from `/sessions` on the Worker when the visi
 
 * **Free places:** the total minus the people in bookings that still exist, so `Отказ` frees the places by deleting the booking. The check is part of the SQL statement that saves the booking, so two people cannot take the same last place.
 * **Closing time:** online booking for a session closes at 18:00 Madrid time the day before.
-* **Cancelling a session:** the bot shows how many people are booked, then sends their names and phone numbers. The website does not notify them.
+* **Cancelling a session:** the bot shows how many people are booked, then sends their details, with a button for each that opens WhatsApp with a cancellation message. The website does not notify them.
+* **List of people:** when online booking closes, the bot sends the list for that session, with a button for each person that opens WhatsApp with a reminder. A session added after its closing time gets no list. If Telegram fails, the rest of the list is retried every 5 minutes until the session starts.
+* **WhatsApp buttons:** they open `wa.me` in the language the visitor used on the website, and nothing is sent until the owner presses send. Nine-digit numbers starting with 6 to 9 are treated as Spanish. Shorter or unclear numbers without a country code get no button.
 
 Sessions are stored in the `sessions` table and deleted 90 days after they take place.
 
