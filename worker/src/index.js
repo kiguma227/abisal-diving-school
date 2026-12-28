@@ -14,6 +14,9 @@ const MAX_COMMENT = 1000;
 const BATCH_SIZE = 10;
 const UPDATE_RETENTION = 2 * DAY;
 const SYNC_RETRY = 5 * MINUTE;
+const REMINDER_AFTER = 2 * HOUR;
+const DAY_START = 9;
+const DAY_END = 20;
 const TELEGRAM_TIMEOUT = 10000;
 
 const COURSES = {
@@ -81,15 +84,17 @@ function multiLine(value) {
     .trim();
 }
 
-function todayInAlicante(now) {
+function alicanteTime(now) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: TIME_ZONE,
     year: "numeric",
     month: "2-digit",
-    day: "2-digit"
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23"
   }).formatToParts(new Date(now));
   const pick = (type) => parts.find((part) => part.type === type).value;
-  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+  return { date: `${pick("year")}-${pick("month")}-${pick("day")}`, hour: Number(pick("hour")) };
 }
 
 function parseDate(value) {
@@ -118,7 +123,7 @@ export function validate(input, now) {
 
   const date = parseDate(booking.date);
   if (!date) errors.date = "dateRequired";
-  else if (booking.date < todayInAlicante(now)) errors.date = "datePast";
+  else if (booking.date < alicanteTime(now).date) errors.date = "datePast";
   else if (date.getUTCDay() === 1) errors.date = "dateMonday";
 
   if (!Number.isInteger(booking.people) || booking.people < 1 || booking.people > 4) errors.people = "people";
@@ -440,6 +445,50 @@ async function syncPending(env, chatId) {
   for (const row of pending.results) await syncMessage(env, row.id, chatId);
 }
 
+function formatReminder(row) {
+  const line = (label, value) => `<b>${label}:</b> ${escapeHtml(value)}`;
+  return [
+    "<b>Напоминание: заявка ждёт больше 2 часов</b>",
+    line("Имя", row.name),
+    line("Телефон", row.phone),
+    line("Курс", COURSES[row.course] || row.course),
+    line("Получена", formatMoment(row.created_at)),
+    line("Номер", row.id.slice(0, 8))
+  ].join("\n");
+}
+
+async function sendReminders(env, chatId, now) {
+  const { hour } = alicanteTime(now);
+  if (hour < DAY_START || hour >= DAY_END) return;
+
+  const waiting = `status = 'новая' AND reminded_at IS NULL AND message_id IS NOT NULL
+    AND created_at <= ?1 AND next_attempt_at <= ?2`;
+  const due = await env.DB.prepare(`SELECT id FROM bookings WHERE ${waiting} ORDER BY created_at LIMIT ?3`)
+    .bind(now - REMINDER_AFTER, now, BATCH_SIZE)
+    .all();
+
+  for (const { id } of due.results) {
+    const row = await env.DB.prepare(`UPDATE bookings SET reminded_at = ?2 WHERE ${waiting} AND id = ?3 RETURNING *`)
+      .bind(now - REMINDER_AFTER, now, id)
+      .first();
+    if (!row) continue;
+
+    const sent = await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: formatReminder(row),
+      parse_mode: "HTML",
+      reply_parameters: { message_id: row.message_id, allow_sending_without_reply: true }
+    });
+    if (sent.ok) continue;
+    if (sent.status) {
+      await env.DB.prepare("UPDATE bookings SET reminded_at = NULL, next_attempt_at = ?2 WHERE id = ?1")
+        .bind(id, now + Math.max(SYNC_RETRY, sent.retryAfter * 1000))
+        .run();
+    }
+    await logError(env, "send_reminder", `${sent.error} ${sent.description}`.trim(), id);
+  }
+}
+
 async function changeStatus(env, updateId, id, status, messageId) {
   const now = Date.now();
   const fresh = "NOT EXISTS (SELECT 1 FROM telegram_updates WHERE update_id = ?1)";
@@ -585,13 +634,17 @@ export default {
     };
     await run("last_run", () => writeSetting(env, "last_run", new Date().toISOString()));
     await run("set_webhook", () => ensureWebhook(env));
-    await run("deliver", async () => {
-      const chatId = await readSetting(env, "chat_id");
-      if (!chatId) return;
-      await deliverPending(env, chatId);
-      await syncPending(env, chatId);
+    const now = controller.scheduledTime;
+    let chatId = null;
+    await run("read_chat", async () => {
+      chatId = await readSetting(env, "chat_id");
     });
-    if (new Date(controller.scheduledTime).getUTCMinutes() % 10 === 0) {
+    if (chatId) {
+      await run("deliver", () => deliverPending(env, chatId));
+      await run("sync", () => syncPending(env, chatId));
+      await run("reminders", () => sendReminders(env, chatId, now));
+    }
+    if (new Date(now).getUTCMinutes() % 10 === 0) {
       await run("clean_up", () => cleanUp(env, Date.now()));
     }
   }
